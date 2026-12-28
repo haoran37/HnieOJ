@@ -72,6 +72,6 @@ pnpm dev
 
 欢迎[报告问题](https://github.com/haoran37/HnieOJ/issues/new/choose)、[参与开发](CONTRIBUTING.md)或[私密反馈安全问题](SECURITY.md)。
 
-感谢[所有贡献者](https://github.com/haoran37/HnieOJ/graphs/contributors)和参与测试的师生。OpenAI Codex 参与了代码实现、回归测试和文档整理。
+感谢[所有贡献者](https://github.com/haoran37/HnieOJ/graphs/contributors)和参与测试的师生。感谢 [KHG420](https://github.com/KHG420) 提交的早期业务接入方案。OpenAI Codex 参与了代码实现、回归测试和文档整理。
 
 [MIT License](LICENSE) · © 2026 HaoRan Lyu

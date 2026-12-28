@@ -1,140 +1,120 @@
-import { ref, computed } from 'vue';
-import { useMessage } from 'naive-ui';
-import { useRouter, useRoute } from 'vue-router';
-import { useUserStore } from '@/stores/userStore';
+import { api, message, useData } from '@/utils/api'
+import type { Problem } from '@/utils/dto'
+import { ref, computed, onScopeDispose, watch } from 'vue'
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
+import { useUserStore } from '@/stores/userStore'
 
 export function useDiscussAdd() {
-  const userStore = useUserStore();
-  const router = useRouter();
-  const route = useRoute();
-  const message = useMessage();
+  const user = useUserStore()
+  const router = useRouter()
+  const route = useRoute()
+  const initialId = typeof route.query.problemId === 'string' ? route.query.problemId : ''
+  const title = ref('')
+  const category = ref<'Problem' | 'Site'>('Problem')
+  const problemId = ref(initialId)
+  const isTop = ref(false)
+  const content = ref('')
+  const publishing = ref(false)
+  const published = ref(false)
+  const attempted = ref(false)
+  const isProblem = computed(() => category.value === 'Problem')
+  const id = computed(() => (isProblem.value ? problemId.value.trim() : ''))
+  const lookup = ref(id.value)
+  watch(id, (value, _, cleanup) => {
+    lookup.value = ''
+    if (!value) return
+    const timer = window.setTimeout(() => {
+      lookup.value = value
+    }, 450)
+    cleanup(() => clearTimeout(timer))
+  })
+  const {
+    data: problem,
+    error,
+    loading,
+    reload,
+  } = useData<Problem>(() => (lookup.value ? '/problems/' + encodeURIComponent(lookup.value) : ''))
+  const checking = computed(() => !!id.value && (lookup.value !== id.value || loading.value))
+  const problemError = computed(() => {
+    if (!isProblem.value || checking.value) return ''
+    if (!id.value) return attempted.value ? '请填写关联的公开题号' : ''
+    if (error.value) return '无法读取题目，请检查题号和公开状态'
+    return problem.value?.public ? '' : '只能关联公开题目'
+  })
+  const titleError = computed(() => {
+    if (!title.value.trim()) return attempted.value ? '请填写标题' : ''
+    return new TextEncoder().encode(title.value.trim()).length > 240
+      ? '标题过长，最多 240 字节（约 80 个汉字）'
+      : ''
+  })
+  const bodyError = computed(() => {
+    if (!content.value.trim()) return attempted.value ? '请填写讨论内容' : ''
+    return new TextEncoder().encode(content.value).length > 128 * 1024 ? '正文不能超过 128 KiB' : ''
+  })
 
-  const formRef = ref<any>(null);
-  
-  const formValue = ref({
-    title: '',
-    category: 'Problem',
-    problemId: '',
-    isTop: false,
-    content: '',
-    tags: [] as string[]
-  });
-
-  // 初始化：如果路由有 problemId 参数，自动填入
-  if (route.query.problemId) {
-    formValue.value.problemId = route.query.problemId as string;
-    formValue.value.category = 'Problem';
+  const dirty = computed(
+    () =>
+      !published.value &&
+      !!(title.value || content.value || problemId.value !== initialId || isTop.value),
+  )
+  function warn(event: BeforeUnloadEvent) {
+    if (!dirty.value) return
+    event.preventDefault()
+    event.returnValue = ''
   }
+  window.addEventListener('beforeunload', warn)
+  onScopeDispose(() => window.removeEventListener('beforeunload', warn))
+  onBeforeRouteLeave(
+    () =>
+      !dirty.value ||
+      (!publishing.value && window.confirm('讨论尚未发布，确定放弃已填写的内容吗？')),
+  )
 
-  const rules = {
-    title: {
-      required: true,
-      message: '请输入标题',
-      trigger: 'blur'
-    },
-    category: {
-      required: true,
-      message: '请选择板块',
-      trigger: 'change'
-    },
-    problemId: {
-      required: true,
-      validator: (_: any, value: string) => {
-        if (formValue.value.category === 'Problem' && !value) {
-          return new Error('请输入题目ID');
-        }
-        return true;
-      },
-      trigger: 'blur'
-    },
-    content: {
-      required: true,
-      message: '请输入内容',
-      trigger: 'blur'
+  async function handlePublish() {
+    if (publishing.value || checking.value) return
+    attempted.value = true
+    if (titleError.value || bodyError.value || problemError.value) {
+      message.warning(titleError.value || problemError.value || bodyError.value)
+      return
     }
-  };
-
-  const categoryOptions = computed(() => {
-    const options = [
-      { label: '题目讨论', value: 'Problem' }
-    ];
-    if (userStore.isAdmin) {
-       options.unshift({ label: '站内事务', value: 'Site' });
+    publishing.value = true
+    try {
+      const post = await api<{ id: number }>('/posts', {
+        kind: 'discuss',
+        title: title.value.trim(),
+        body: content.value,
+        problem: id.value,
+        pinned: user.isAdmin && !isProblem.value && isTop.value,
+        published: true,
+      })
+      published.value = true
+      await router.replace('/discuss/' + post.id)
+    } catch (err) {
+      message.error((err as Error).message)
+    } finally {
+      publishing.value = false
     }
-    return options;
-  });
-
-  const showProblemIdInput = computed(() => formValue.value.category === 'Problem');
-  const showTopSwitch = computed(() => formValue.value.category === 'Site');
-
-  //TODO: 替换真实api
-  const validatingProblem = ref(false);
-  const checkProblemId = async (pid: string) => {
-     if (!pid) return false;
-     console.log(`[Mock API] Checking problem ID: ${pid}`);
-     return new Promise<boolean>((resolve) => {
-         setTimeout(() => {
-             // 模拟：P1000-P1999 存在
-             const num = parseInt(pid.replace(/^P/i, ''));
-             const exists = !isNaN(num) && num >= 1000 && num < 2000;
-             resolve(exists);
-         }, 500);
-     });
-  };
-
-  const publishing = ref(false);
-  
-  const handlePublish = async (e: MouseEvent) => {
-    e.preventDefault();
-    formRef.value?.validate(async (errors: any) => {
-        if (!errors) {
-            // 如果是题目讨论，校验题目ID
-            if (showProblemIdInput.value) {
-                validatingProblem.value = true;
-                try {
-                    const exists = await checkProblemId(formValue.value.problemId);
-                    if (!exists) {
-                        message.error('题目不存在 (P1000-P1999)');
-                        validatingProblem.value = false;
-                        return;
-                    }
-                } catch (_err) {
-                    message.error('校验题目失败');
-                    validatingProblem.value = false;
-                    return;
-                }
-                validatingProblem.value = false;
-            }
-
-            publishing.value = true;
-            //TODO: 替换真实api
-            console.log('[Mock API] Publishing discussion:', formValue.value);
-            
-            setTimeout(() => {
-                message.success('发布成功');
-                publishing.value = false;
-                router.push('/discuss');
-            }, 800);
-        } else {
-            message.error('请检查填写内容');
-        }
-    });
-  };
-
-  const handleCancel = () => {
-      router.back();
-  };
-
+  }
+  function handleCancel() {
+    if (window.history.state?.back) router.back()
+    else void router.replace('/discuss')
+  }
   return {
-      formRef,
-      formValue,
-      rules,
-      categoryOptions,
-      showProblemIdInput,
-      showTopSwitch,
-      validatingProblem,
-      publishing,
-      handlePublish,
-      handleCancel
-  };
+    user,
+    title,
+    category,
+    problemId,
+    isProblem,
+    isTop,
+    content,
+    problem,
+    checking,
+    reload,
+    titleError,
+    problemError,
+    bodyError,
+    publishing,
+    handlePublish,
+    handleCancel,
+  }
 }

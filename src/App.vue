@@ -9,7 +9,17 @@
       <n-message-provider>
         <n-dialog-provider>
           <n-notification-provider>
+            <n-alert
+              v-if="userStore.config.maintenanceMode && !authPage"
+              type="warning"
+              :bordered="false"
+              class="maintenance-banner"
+            >
+              系统维护中，仅管理员可登录。游客可继续浏览公开内容。
+            </n-alert>
             <router-view />
+            <RequiredAnnouncement />
+            <SessionGuard />
           </n-notification-provider>
         </n-dialog-provider>
       </n-message-provider>
@@ -18,37 +28,89 @@
 </template>
 
 <script setup lang="ts">
-  import type { GlobalThemeOverrides } from 'naive-ui';
-  import { useAppStore } from '@/stores/app.ts';
-  import { zhCN, dateZhCN } from 'naive-ui';
+import { computed, onMounted, onUnmounted, watch, watchEffect } from 'vue'
+import { useRoute } from 'vue-router'
+import { zhCN, dateZhCN } from 'naive-ui'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/userStore'
+import { useNotificationStore } from '@/stores/notificationStore'
+import { getThemeOverrides } from '@/styles/theme'
+import SessionGuard from '@/components/SessionGuard.vue'
+import RequiredAnnouncement from '@/components/RequiredAnnouncement.vue'
 
-  const themeOverrides: GlobalThemeOverrides = {
-    common: {
-      primaryColor: '#2F6EE5',
-      primaryColorHover: '#4A84EA',
-      primaryColorPressed: '#2658B8',
-      primaryColorSuppl: '#2F6EE5',
-      infoColor: '#2F6EE5',
-      infoColorHover: '#4A84EA',
-      infoColorPressed: '#2658B8',
-      infoColorSuppl: '#2F6EE5',
-    },
-  };
+const appStore = useAppStore()
+const userStore = useUserStore()
+const notificationStore = useNotificationStore()
+const route = useRoute()
 
-  const appStore = useAppStore();
-</script>
-<style>
-body {
-  --header-height: 60px;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  transition: background-color 0.3s ease;
-  margin: 0;
-  color: var(--oj-text-primary);
-  background: var(--oj-bg-page);
+const authPage = computed(() => ['Login', 'Register', 'ResetPassword'].includes(String(route.name)))
+let pollTimer: number
+let checking = false
+
+async function checkMaintenance() {
+  if (checking || (!userStore.isLogin && !authPage.value && !userStore.config.maintenanceMode)) return
+  checking = true
+  try {
+    await userStore.syncConfig()
+  } finally {
+    checking = false
+  }
 }
 
-#app {
-  min-height: 100vh;
+watch(
+  () => userStore.config.maintenanceMode && userStore.isLogin && !userStore.isAdmin,
+  (revoked) => {
+    if (revoked) {
+      window.dispatchEvent(new CustomEvent('session-ended', {
+        detail: { code: 'SESSION_KICKED', message: '系统维护中，当前账号已退出登录' },
+      }))
+    }
+  },
+  { immediate: true },
+)
+
+const themeOverrides = computed(() => getThemeOverrides(appStore.darkMode))
+
+const notificationEnabled = computed(
+  () => userStore.isLogin && !userStore.isNavRestricted && !userStore.userInfo.resetRequired,
+)
+
+watch(
+  notificationEnabled,
+  (enabled) => {
+    if (enabled) notificationStore.connect()
+    else notificationStore.disconnect()
+  },
+  { immediate: true },
+)
+
+watchEffect(() => {
+  document.title = route.meta.title
+    ? `${String(route.meta.title)} - ${userStore.siteName}`
+    : userStore.siteName
+})
+
+const handleResize = () => {
+  appStore.setWidth(window.innerWidth)
+}
+
+onMounted(() => {
+  handleResize()
+  pollTimer = window.setInterval(checkMaintenance, 15000)
+  window.addEventListener('focus', checkMaintenance)
+  window.addEventListener('resize', handleResize, { passive: true })
+})
+
+onUnmounted(() => {
+  window.clearInterval(pollTimer)
+  window.removeEventListener('focus', checkMaintenance)
+  notificationStore.disconnect()
+  window.removeEventListener('resize', handleResize)
+})
+</script>
+
+<style scoped>
+.maintenance-banner {
+  border-radius: 0;
 }
 </style>

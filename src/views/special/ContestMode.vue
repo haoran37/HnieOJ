@@ -1,353 +1,448 @@
 <template>
   <div class="contest-mode-container">
-    <!-- Header -->
-    <header class="header">
-      <img src="@/assets/hie.svg" alt="HIE Logo" class="logo">
-      <div class="divider"></div>
-      <div class="brand-info">
-        <div class="brand-top">
-          <h2 class="brand-name">HnieOJ</h2>
-          <span class="brand-tag">CONTEST NODE</span>
+    <div class="top-bar">
+      <header class="header">
+        <img src="@/assets/hie.svg" alt="HIE Logo" class="logo" />
+        <div class="divider"></div>
+        <div class="brand-info">
+          <div class="brand-top">
+            <h2 class="brand-name oj-mono">HnieOJ</h2>
+            <span class="brand-tag">CONTEST NODE</span>
+          </div>
+          <div class="brand-bottom">
+            <span class="brand-desc">Online Judge System</span>
+          </div>
         </div>
-        <div class="brand-bottom">
-          <span class="brand-desc">Online Judge System</span>
-        </div>
-      </div>
-    </header>
+      </header>
 
-    <!-- Server Status (Top Right) -->
-    <div class="server-status">
-      <div class="status-group">
-        <div class="status-item">
-          <span class="status-dot"></span>
-          <span>Server_Online: {{ contestInfo.serverNode }}</span>
-        </div>
-        
-        <div class="latency-item">
-          LATENCY: <span class="latency-value">{{ contestInfo.latency }}</span>
-        </div>
-        
-        <div class="status-divider"></div>
-        
-        <div class="time-item">
-          <span>System_Time: </span>
-          <span class="mono-text">{{ systemTime }}</span>
+      <div class="server-status oj-mono">
+        <div class="status-group">
+          <div class="status-item">
+            <span class="status-dot"></span>
+            <span>Server Online: {{ hostname }}</span>
+          </div>
+
+          <div class="latency-item">
+            LATENCY: <span class="latency-value oj-tabular">{{ latency }}</span>
+          </div>
+
+          <div class="status-divider"></div>
+
+          <div class="time-item oj-tabular">
+            <span>System Time:</span>
+            <span>{{ systemTime }}</span>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Main Content -->
     <main class="main-content">
       <n-spin :show="loading">
         <div class="title-section">
-          <h1 class="main-title">{{ contestInfo.title }}</h1>
-          <p class="subtitle">
-            {{ contestInfo.subtitle }}
+          <div v-if="contestInfo && ended" class="live-badge is-ended">
+            <span class="live-dot"></span>
+            比赛已结束
+          </div>
+          <div v-else-if="contestInfo && started" class="live-badge">
+            <span class="live-dot"></span>
+            比赛进行中
+          </div>
+          <h1 class="main-title">{{ contestInfo?.title || '比赛模式' }}</h1>
+          <p v-if="contestInfo?.source" class="subtitle">
+            {{ contestInfo.source }}
           </p>
         </div>
 
-        <div class="timer-section">
-          <div class="timer-display">
+        <div v-if="contestInfo && !ended" class="timer-section">
+          <div class="timer-display oj-mono">
             <div class="timer-block">
-              <span class="timer-value">{{ timeRemaining.hours }}</span>
+              <span class="timer-value oj-tabular">{{ timeRemaining.hours }}</span>
               <span class="timer-label">Hours</span>
             </div>
             <span class="timer-separator">:</span>
             <div class="timer-block">
-              <span class="timer-value">{{ timeRemaining.minutes }}</span>
+              <span class="timer-value oj-tabular">{{ timeRemaining.minutes }}</span>
               <span class="timer-label">Minutes</span>
             </div>
             <span class="timer-separator">:</span>
             <div class="timer-block">
-              <span class="timer-value accent">{{ timeRemaining.seconds }}</span>
+              <span class="timer-value accent oj-tabular">{{ timeRemaining.seconds }}</span>
               <span class="timer-label accent">Seconds</span>
             </div>
           </div>
-          
-          <p class="timer-footer">距离比赛开始仅剩</p>
+
+          <p class="timer-footer">{{ started ? '距离比赛结束仅剩' : '距离比赛开始仅剩' }}</p>
+        </div>
+
+        <div v-else-if="contestInfo && ended" class="ended-section">
+          <p class="ended-desc">
+            本场比赛已于 <span class="oj-mono oj-tabular">{{ endedAtText }}</span> 结束，已停止参赛与提交。
+          </p>
         </div>
 
         <div class="action-section">
-          <router-link to="/login" class="login-btn">
-            <span class="btn-bg"></span>
-            <span class="btn-content">
-              <span class="btn-text">登录比赛系统</span>
-              <n-icon size="16">
-                <ArrowForward />
-              </n-icon>
-            </span>
-          </router-link>
-          <p class="login-hint">请使用统一分配的账号与密码登录</p>
+          <template v-if="contestInfo && ended">
+            <router-link
+              v-if="!contestInfo.rankPrivate"
+              :to="scoreboardPath"
+              class="login-btn"
+            >
+              <span class="btn-bg"></span>
+              <span class="btn-content">
+                <span class="btn-text">查看榜单</span>
+                <n-icon size="16"><ArrowForward /></n-icon>
+              </span>
+            </router-link>
+            <p v-else class="login-hint">本场比赛榜单暂未公开</p>
+          </template>
+
+          <template v-else-if="contestInfo && started">
+            <div class="action-buttons-row">
+              <router-link :to="entry" class="login-btn">
+                <span class="btn-bg"></span>
+                <span class="btn-content">
+                  <span class="btn-text">{{ userStore.isLogin ? '进入比赛' : '登录比赛系统' }}</span>
+                  <n-icon size="16"><ArrowForward /></n-icon>
+                </span>
+              </router-link>
+              <router-link
+                v-if="!contestInfo.rankPrivate"
+                :to="scoreboardPath"
+                class="login-btn is-secondary"
+              >
+                <span class="btn-bg"></span>
+                <span class="btn-content">
+                  <span class="btn-text">查看榜单</span>
+                  <n-icon size="16"><TrophyOutline /></n-icon>
+                </span>
+              </router-link>
+            </div>
+            <p v-if="!userStore.isLogin" class="login-hint">{{ accessHint }}</p>
+          </template>
+
+          <template v-else-if="contestInfo">
+            <div v-if="userStore.isLogin && !userStore.isAdmin" class="waiting-card">
+              <span class="waiting-title">已登录账号：{{ userStore.userInfo.username }}</span>
+              <span class="waiting-desc">比赛尚未开始，开赛后将自动进入比赛页面</span>
+              <n-button size="tiny" quaternary @click="handleLogout">退出登录</n-button>
+            </div>
+            <router-link v-else :to="entry" class="login-btn">
+              <span class="btn-bg"></span>
+              <span class="btn-content">
+                <span class="btn-text">{{ userStore.isAdmin ? '进入比赛（管理员预览）' : '登录比赛系统' }}</span>
+                <n-icon size="16"><ArrowForward /></n-icon>
+              </span>
+            </router-link>
+            <p v-if="!userStore.isLogin" class="login-hint">{{ accessHint }}</p>
+          </template>
         </div>
       </n-spin>
     </main>
 
-    <!-- Background Watermark -->
-    <div class="bg-watermark">
-      <span class="watermark-text">HNIEOJ</span>
+    <div class="bg-watermark" aria-hidden="true">
+      <span class="watermark-text oj-mono">HNIEOJ</span>
     </div>
 
-    <!-- Footer -->
-    <footer class="footer">
-      <div class="footer-divider"></div>
-      
-      <div class="footer-org">
-        主办单位：计算机科学与技术学院
-      </div>
-      
-      <div class="footer-info">
-        <div class="footer-text">
-          MANAGED BY ACM LAB ALGORITHM TEAM
-        </div>
-        
-        <div class="footer-text">
-          VER. 4.2.0 <span class="footer-sep">/</span> BUILD 2024.10
-        </div>
+    <footer class="footer-bar">
+      <div class="footer-inner">
+        <div class="footer-divider"></div>
+        <div class="footer-org">主办单位：计算机科学与技术学院</div>
+        <div class="footer-text oj-mono">MANAGED BY ACM LAB ALGORITHM TEAM</div>
       </div>
     </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { useContestMode } from '@/composables/admin/useContestMode';
-import { ArrowForward } from '@vicons/ionicons5';
-import { NSpin, NIcon } from 'naive-ui';
+import { computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ArrowForward, TrophyOutline } from '@vicons/ionicons5'
+import { NButton, NSpin, NIcon } from 'naive-ui'
+import { useContestMode } from '@/composables/admin/useContestMode'
+import { useUserStore } from '@/stores/userStore'
 
-const { contestInfo, loading, timeRemaining, systemTime } = useContestMode();
+const { contestInfo, loading, started, ended, timeRemaining, systemTime, latency, hostname } =
+  useContestMode()
+const userStore = useUserStore()
+const router = useRouter()
+
+const scoreboardPath = computed(() =>
+  contestInfo.value ? `/contest/${contestInfo.value.id}/scoreboard` : '/contest-mode',
+)
+
+const endedAtText = computed(() => {
+  if (!contestInfo.value?.end) return '--'
+  return new Date(contestInfo.value.end * 1000).toLocaleString('zh-CN', {
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+})
+
+const accessHint = computed(() => {
+  const mode = contestInfo.value?.accessMode
+  if (mode === 'private') return '私有比赛仅限白名单账号登录'
+  if (mode === 'password') return '登录后需输入报名口令参赛'
+  return '请使用参赛账号登录'
+})
+
+const entry = computed(() => {
+  const target = '/contest/' + contestInfo.value?.id
+  return userStore.isLogin ? target : { name: 'Login', query: { redirect: target } }
+})
+
+watch(
+  [() => contestInfo.value, () => started.value, () => ended.value, () => userStore.isLogin],
+  ([info, isStarted, isEnded, isLogin]) => {
+    if (info && isStarted && !isEnded && isLogin && !userStore.isAdmin) {
+      void router.replace({ name: 'ContestDetail', params: { contestId: String(info.id) } })
+    }
+  },
+)
+
+async function handleLogout() {
+  await userStore.logout()
+}
 </script>
 
 <style lang="less" scoped>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;700&family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@400;500;600&display=swap');
-
-:deep(body) {
-  margin: 0;
-  padding: 0;
-}
-
 .contest-mode-container {
-  --primary-blue: #0A2463;
-  --accent-blue: #1E40AF;
-  
-  height: 100vh;
+  --cm-primary: var(--oj-color-primary);
+  --cm-accent: var(--oj-color-primary-hover);
+
+  min-height: 100vh;
   width: 100%;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
   user-select: none;
-  background-color: #FAFAFA;
-  color: #1F2937;
-  font-family: 'Inter', sans-serif;
+  background-color: var(--oj-bg-page);
+  color: var(--oj-text-primary);
+  font-family: var(--oj-font-sans);
+  padding: 28px 36px;
+  gap: 24px;
 
-  // 网格背景
-  // Background Grid Pattern
-  // background-image: 
-  //   linear-gradient(#E5E7EB 1px, transparent 1px),
-  //   linear-gradient(90deg, #E5E7EB 1px, transparent 1px);
-  // background-size: 40px 40px;
+  @media (max-width: 720px) {
+    padding: 20px 18px;
+  }
+}
 
-  // 原点背景
-  // background-image: radial-gradient(#D1D5DB 1.5px, transparent 1.5px);
-  // background-size: 24px 24px;
+.top-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 
 .header {
-  position: absolute;
-  top: 2rem;
-  left: 2rem;
-  z-index: 20;
   display: flex;
-  align-items: flex-start;
-  gap: 1rem;
+  align-items: center;
+  gap: 14px;
 
   .logo {
-    height: 3rem;
+    height: 44px;
     width: auto;
     object-fit: contain;
-    opacity: 0.9;
   }
 
   .divider {
-    height: 2.5rem;
+    height: 36px;
     width: 1px;
-    background-color: #D1D5DB;
-    align-self: center;
+    background-color: var(--oj-border-strong);
   }
 
   .brand-info {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    height: 3rem;
-    padding: 0.125rem 0;
+    gap: 4px;
 
     .brand-top {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 8px;
 
       .brand-name {
-        font-size: 1.25rem;
+        font-size: 20px;
         font-weight: 700;
-        letter-spacing: -0.025em;
-        color: var(--primary-blue);
-        font-family: 'JetBrains Mono', monospace;
+        letter-spacing: -0.02em;
+        color: var(--oj-text-primary);
         line-height: 1;
         margin: 0;
       }
 
       .brand-tag {
-        padding: 0.125rem 0.375rem;
-        font-size: 0.5rem;
+        padding: 2px 6px;
+        font-size: 10px;
         font-weight: 700;
-        background-color: #F3F4F6;
-        color: #6B7280;
-        border-radius: 0.25rem;
-        border: 1px solid #E5E7EB;
+        background-color: var(--oj-bg-muted);
+        color: var(--oj-text-secondary);
+        border-radius: var(--oj-radius-sm);
+        border: 1px solid var(--oj-border-color);
         letter-spacing: 0.05em;
       }
     }
 
-    .brand-bottom {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-
-      .brand-desc {
-        font-size: 0.6rem;
-        color: #9CA3AF;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        font-weight: 500;
-      }
+    .brand-desc {
+      font-size: 11px;
+      color: var(--oj-text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-weight: 500;
     }
   }
 }
 
 .server-status {
-  position: absolute;
-  top: 2rem;
-  right: 2rem;
-  z-index: 20;
   text-align: right;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.75rem;
+  font-size: 12px;
+
+  @media (max-width: 720px) {
+    text-align: left;
+  }
 
   .status-group {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 0.25rem;
+    gap: 4px;
+
+    @media (max-width: 720px) {
+      align-items: flex-start;
+    }
 
     .status-item {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
-      color: #6B7280;
+      gap: 8px;
+      color: var(--oj-text-secondary);
 
       .status-dot {
-        width: 0.375rem;
-        height: 0.375rem;
-        border-radius: 9999px;
-        background-color: #10B981;
-        position: relative;
-        top: 1px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: var(--oj-color-success);
         animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
       }
     }
 
     .latency-item {
-      color: #6B7280;
+      color: var(--oj-text-secondary);
       letter-spacing: 0.025em;
 
       .latency-value {
-        color: #059669;
+        color: var(--oj-color-success);
         font-weight: 700;
-        margin-left: 0.25rem;
+        margin-left: 4px;
       }
     }
 
     .status-divider {
-      width: 8rem;
+      width: 128px;
       height: 1px;
-      background-color: #E5E7EB;
-      margin: 0.25rem 0;
+      background-color: var(--oj-border-color);
+      margin: 2px 0;
     }
 
     .time-item {
-      color: #6B7280;
-      letter-spacing: 0.05em;
+      color: var(--oj-text-secondary);
+      letter-spacing: 0.04em;
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 6px;
     }
   }
 }
 
 .main-content {
-  flex-grow: 1;
+  position: relative;
+  z-index: 10;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  z-index: 10;
   width: 100%;
-  max-width: 64rem; // here
+  max-width: 960px;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding: 20px 0;
 }
 
 .title-section {
   text-align: center;
-  margin-bottom: 4rem;
-  
-  .main-title {
-    font-family: 'Noto Serif SC', serif;
-    font-weight: 700;
-    font-size: 2.25rem;
-    color: #111827;
-    letter-spacing: 0.025em;
-    margin: 0 0 1rem 0;
-    
-    @media (min-width: 768px) {
-      font-size: 3.75rem;
+  margin-bottom: 44px;
+
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 12px;
+    margin-bottom: 16px;
+    border-radius: var(--oj-radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--oj-color-warning);
+    background: var(--oj-color-warning-soft);
+    border: 1px solid rgba(240, 160, 32, 0.35);
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--oj-color-warning);
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+
+    &.is-ended {
+      color: var(--oj-text-secondary);
+      background: var(--oj-bg-muted);
+      border-color: var(--oj-border-strong);
+
+      .live-dot {
+        background: var(--oj-text-tertiary);
+        animation: none;
+      }
     }
   }
 
+  .main-title {
+    font-weight: 700;
+    font-size: clamp(28px, 4.4vw, 52px);
+    color: var(--oj-text-primary);
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    margin: 0 0 14px;
+  }
+
   .subtitle {
-    font-size: 0.75rem;
-    color: #6B7280;
-    text-transform: uppercase;
-    letter-spacing: 0.2em;
+    font-size: 14px;
+    color: var(--oj-text-secondary);
+    letter-spacing: 0.14em;
     font-weight: 500;
-    border-bottom: 1px solid #E5E7EB;
-    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--oj-border-color);
+    padding: 0 36px 14px;
     display: inline-block;
-    padding-left: 3rem;
-    padding-right: 3rem;
     margin: 0;
-    
-    @media (min-width: 768px) {
-      font-size: 0.875rem;
-    }
   }
 }
 
 .timer-section {
   text-align: center;
-  margin-bottom: 4rem;
+  margin-bottom: 44px;
 
   .timer-display {
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    gap: 1rem;
-    font-family: 'JetBrains Mono', monospace;
-    color: var(--primary-blue);
-    
-    @media (min-width: 768px) {
-      gap: 2rem;
-    }
+    gap: clamp(12px, 2.5vw, 32px);
+    color: var(--oj-text-primary);
   }
 
   .timer-block {
@@ -356,51 +451,53 @@ const { contestInfo, loading, timeRemaining, systemTime } = useContestMode();
     align-items: center;
 
     .timer-value {
-      font-size: 3.75rem;
-      font-weight: 300;
+      font-size: clamp(44px, 7vw, 88px);
+      font-weight: 400;
       line-height: 1;
-      font-variant-numeric: tabular-nums;
-      
-      @media (min-width: 768px) {
-        font-size: 6rem;
-      }
-      
+
       &.accent {
-        color: var(--accent-blue);
-        font-weight: 500;
+        color: var(--cm-primary);
+        font-weight: 600;
       }
     }
 
     .timer-label {
-      font-size: 0.75rem;
-      color: #9CA3AF;
-      margin-top: 0.5rem;
+      font-size: 12px;
+      color: var(--oj-text-tertiary);
+      margin-top: 8px;
       text-transform: uppercase;
       letter-spacing: 0.1em;
-      
+
       &.accent {
-        color: var(--accent-blue);
+        color: var(--cm-primary);
         font-weight: 700;
       }
     }
   }
 
   .timer-separator {
-    font-size: 2.25rem;
-    color: #D1D5DB;
-    margin-bottom: 1.5rem;
+    font-size: clamp(32px, 5vw, 60px);
+    color: var(--oj-border-strong);
+    margin-bottom: 24px;
     font-weight: 300;
-    
-    @media (min-width: 768px) {
-      font-size: 3.75rem;
-    }
   }
 
   .timer-footer {
-    margin-top: 2rem;
-    font-size: 0.875rem;
-    color: #9CA3AF;
-    font-family: 'Noto Serif SC', serif;
+    margin: 24px 0 0;
+    font-size: 14px;
+    color: var(--oj-text-secondary);
+  }
+}
+
+.ended-section {
+  text-align: center;
+  margin-bottom: 36px;
+
+  .ended-desc {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--oj-text-secondary);
+    line-height: 1.6;
   }
 }
 
@@ -408,33 +505,82 @@ const { contestInfo, loading, timeRemaining, systemTime } = useContestMode();
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 14px;
+
+  .action-buttons-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+
+  .waiting-card {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 24px;
+    border-radius: var(--oj-radius-sm);
+    background: var(--oj-bg-card);
+    border: 1px solid var(--oj-border-color);
+
+    .waiting-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--oj-text-primary);
+    }
+
+    .waiting-desc {
+      font-size: 12.5px;
+      color: var(--oj-text-secondary);
+    }
+  }
 
   .login-btn {
+    &.is-secondary {
+      color: var(--oj-text-primary);
+      border-color: var(--oj-border-strong);
+
+      .btn-bg {
+        background-color: var(--oj-bg-muted);
+      }
+
+      &:hover {
+        color: var(--oj-text-primary);
+        border-color: var(--cm-primary);
+      }
+    }
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.75rem 2.5rem;
+    padding: 12px 36px;
     overflow: hidden;
-    font-weight: 500;
-    color: var(--primary-blue);
+    font-weight: 600;
+    color: var(--cm-primary);
     text-decoration: none;
-    transition: all 0.3s ease-out;
-    border: 2px solid var(--primary-blue);
-    border-radius: 0.125rem;
-    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    transition: color 0.25s ease, border-color 0.25s ease;
+    border: 1.5px solid var(--cm-primary);
+    border-radius: var(--oj-radius-sm);
+    background: var(--oj-bg-card);
+    box-shadow: var(--oj-shadow-xs);
 
     &:hover {
-      color: white;
-      
+      color: var(--oj-text-inverse);
+
       .btn-bg {
         opacity: 1;
       }
-      
+
       .btn-content svg {
-        transform: translateX(0.25rem);
+        transform: translateX(4px);
       }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cm-accent);
+      outline-offset: 2px;
     }
 
     .btn-bg {
@@ -442,110 +588,97 @@ const { contestInfo, loading, timeRemaining, systemTime } = useContestMode();
       inset: 0;
       width: 100%;
       height: 100%;
-      background-color: var(--primary-blue);
+      background-color: var(--cm-primary);
       opacity: 0;
-      transition: opacity 0.3s ease-out;
+      transition: opacity 0.25s ease;
     }
 
     .btn-content {
       position: relative;
       display: flex;
       align-items: center;
-      gap: 0.75rem;
-      
+      gap: 10px;
+
       .btn-text {
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        font-size: 0.875rem;
+        letter-spacing: 0.08em;
+        font-size: 14px;
         font-weight: 700;
       }
-      
+
       svg {
-        transition: transform 0.3s;
+        transition: transform 0.25s ease;
       }
     }
   }
 
   .login-hint {
-    font-size: 0.625rem;
-    color: #9CA3AF;
+    font-size: 12.5px;
+    color: var(--oj-text-tertiary);
     margin: 0;
   }
 }
 
 .bg-watermark {
-  position: absolute;
-  bottom: 0;
-  left: 0.5rem;
+  position: fixed;
+  bottom: -12px;
+  left: 16px;
   z-index: 0;
   pointer-events: none;
   user-select: none;
-  overflow: hidden;
 
   .watermark-text {
-    font-family: 'JetBrains Mono', monospace;
     font-weight: 900;
-    font-size: 12rem;
-    color: #E5E7EB;
-    opacity: 0.3;
+    font-size: clamp(96px, 14vw, 180px);
+    color: var(--oj-border-strong);
+    opacity: 0.22;
     line-height: 1;
     letter-spacing: -0.05em;
     white-space: nowrap;
   }
 }
 
-.footer {
-  position: absolute;
-  bottom: 2rem;
-  right: 2rem;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+.footer-bar {
+  position: relative;
   z-index: 20;
+  display: flex;
+  justify-content: flex-end;
 
-  .footer-divider {
-    width: 12rem;
-    height: 1px;
-    background-color: #D1D5DB;
-    margin-bottom: 0.5rem;
-  }
-
-  .footer-org {
-    font-family: 'Noto Serif SC', serif;
-    color: #111827;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    font-size: 0.875rem;
-    margin-bottom: 0.375rem;
-  }
-
-  .footer-info {
+  .footer-inner {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 0.125rem;
+    gap: 4px;
+  }
 
-    .footer-text {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.625rem;
-      color: #6B7280;
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
+  .footer-divider {
+    width: 180px;
+    height: 1px;
+    background-color: var(--oj-border-strong);
+    margin-bottom: 4px;
+  }
 
-      .footer-sep {
-        margin: 0 0.25rem;
-        color: #D1D5DB;
-      }
-    }
+  .footer-org {
+    color: var(--oj-text-primary);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    font-size: 13.5px;
+  }
+
+  .footer-text {
+    font-size: 11px;
+    color: var(--oj-text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
   }
 }
 
 @keyframes pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
   }
   50% {
-    opacity: .5;
+    opacity: 0.45;
   }
 }
 </style>

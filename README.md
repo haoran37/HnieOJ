@@ -1,104 +1,77 @@
-# HnieOJ Frontend
+<div align="center">
 
-> ⚠️ **项目状态：开发暂停中 / WIP**
-> HnieOJ 在线评测系统前端仓库。由于个人安排，项目长期内可能无法持续维护。
+# HnieOJ
 
-[API文档](https://s.apifox.cn/91edc2c6-6918-4179-9852-9ec3742377c8)、[后端仓库](https://github.com/haoran37/HnieOJ-backend)、[在线演示](https://haoran37.github.io/HnieOJ/)
+**面向高校程序设计课程、算法训练与校内竞赛的在线评测平台**
 
-## 项目状态
+<p>
+  <a href="https://github.com/haoran37/HnieOJ/actions/workflows/ci.yml"><img src="https://github.com/haoran37/HnieOJ/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <img src="https://img.shields.io/badge/0.x-in_development-e5a12b" alt="0.x 开发中">
+  <img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3">
+  <img src="https://img.shields.io/badge/TypeScript-5-3178c6" alt="TypeScript 5">
+  <img src="https://img.shields.io/badge/Naive_UI-2-18a058" alt="Naive UI 2">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3977c3" alt="MIT"></a>
+</p>
 
-- 当前进度：OJ 端与管理端页面开发基本完成。
-- 待完成项：后端接口对接、联调、性能与体验优化。
-- 当前说明：部分模块仍使用 mock 数据和占位上传地址。
-- 维护节奏：长期内开发会放缓，本 README 用于说明现阶段状态。
+[界面预览](#界面预览) · [快速开始](#快速开始) · [后端与部署](https://github.com/haoran37/HnieOJ-backend) · [参与贡献](CONTRIBUTING.md)
 
-## 功能概览
+</div>
 
-### OJ 端
+![HnieOJ 题面，包含题目描述、样例与提交入口](docs/images/problem.png)
 
-- 首页、题库、题目详情与提交流程
-- 题单、比赛、作业
-- 提交状态列表与详情
-- 排行榜、新闻、讨论区
-- 用户中心、Wiki、探索页
+从第一次提交 A + B，到一场有封榜和重判的校赛，学生、教师和出题人可以在同一个站点完成练习、教学和比赛。
 
-### 管理端
+| 我想做什么 | 在 HnieOJ 中 |
+| --- | --- |
+| 练习一道题 | 按标签、难度或题面检索，阅读公式和样例，在线写代码或上传源码，跟踪每次提交 |
+| 组织一门课 | 按学院、年级与班级组织学生，发布作业，查看每题得分，导出成绩单 |
+| 举办一场比赛 | 选择 ACM 或 OI 规则，配置个人赛或组队赛，管理报名、比赛账号、封榜与重判 |
+| 维护题库 | 用 Markdown 编写题面，粘贴图片并调整宽度与对齐，批量导入配对测试文件 |
 
-- 仪表盘
-- 内容管理（公告 / 新闻 / 通知）
-- 用户管理（列表 / 注册申请 / 资料变更 / 权限）
-- 题目、题单、比赛、作业管理
-- 讨论与系统管理
+> 当前处于 **0.x 开发阶段**，尚未正式发布。用户评分与贡献机制仍在设计中，页面上的相关数值暂不作为评价依据。
 
-## 技术栈
+## 界面预览
 
-- Vue 3 + TypeScript + Vite
-- Vue Router + Pinia
-- Naive UI
-- Vue I18n（`zh` / `en`）
-- CodeMirror 6、ECharts、v-md-editor
+| 在线编程 | 编辑题目 |
+| :---: | :---: |
+| [![代码编辑与语言选择](docs/images/code.png)](docs/images/code.png) | [![题目限制与 Markdown 编辑器](docs/images/editor.png)](docs/images/editor.png) |
 
-## 环境要求
+<details>
+<summary>查看登录页</summary>
 
-- Node.js `^20.19.0 || >=22.12.0`
-- pnpm（建议使用最新稳定版）
+![登录页](docs/images/login.png)
+
+</details>
 
 ## 快速开始
 
-```bash
-pnpm install
+**想在自己的服务器搭建完整站点？** 请从[单机部署指南](https://github.com/haoran37/HnieOJ-backend/blob/master/docs/deployment.md)开始。前端需要后端提供账号、题库和评测接口。
+
+**想在本地修改界面？** 先启动[配套后端](https://github.com/haoran37/HnieOJ-backend#快速开始)，再使用 Node.js 24 与 pnpm 10.28.2 运行以下命令。
+
+```sh
+git clone https://github.com/haoran37/HnieOJ.git frontend
+cd frontend
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-## 常用命令
+打开 Vite 输出的本地地址。开发服务器将 `/api` 转发到 `127.0.0.1:8080`。执行 `pnpm build` 会检查类型并生成 `dist/`，将其内容交给 Go 服务托管即可。
 
-```bash
-pnpm build       # 类型检查 + 生产构建
-pnpm build-only  # 仅构建
-pnpm type-check  # vue-tsc 类型检查
-pnpm lint        # eslint 自动修复
-pnpm lint:all    # lint + UTF-8 编码检查
-pnpm preview     # 预览 dist 产物
+### 在题面中插入图片
+
+粘贴、拖入或选择图片后，编辑器会显示压缩前后的大小并自动插入 Markdown。默认宽度为 100%，居中显示。下面的写法可以让图片占正文的一半并靠右。
+
+```markdown
+![示意图](/api/resources/123 "width=50% align=right")
 ```
 
-## 目录结构
+宽度可写成 `1%` 至 `100%` 或 `1px` 至 `4096px`，对齐支持 `left`、`center`、`right`。保留编辑器生成的实际图片地址。
 
-```text
-src/
-├─assets/         # 静态资源
-├─components/     # 通用组件
-├─composables/    # 组合式业务逻辑
-│  ├─admin/       # 管理端
-│  └─oj/          # OJ 端
-├─i18n/           # 国际化
-├─layouts/        # 页面布局（前台/后台骨架）
-├─router/         # 路由定义与路由守卫
-├─stores/         # Pinia 全局状态管理
-├─styles/         # 全局样式
-├─types/          # TypeScript 类型定义
-├─utils/          # 通用工具函数
-└─views/          # 
-   ├─admin/       # 管理端页面
-   ├─auth/        # 登录/注册等认证页面
-   ├─error/       # 错误页（403/404 等）
-   ├─oj/          # OJ 端页面
-   └─special/     # 特殊场景页面（比赛模式/维护模式等）
-```
+## 贡献与许可
 
-## 开发说明
+欢迎[报告问题](https://github.com/haoran37/HnieOJ/issues/new/choose)、[参与开发](CONTRIBUTING.md)或[私密反馈安全问题](SECURITY.md)。
 
-- 请勿手动修改自动生成文件：`auto-imports.d.ts`、`components.d.ts`。
-- 后端联调阶段将逐步把 composables 中的 mock 逻辑替换为真实 API。
-- 提交 PR 前至少执行：`pnpm type-check` 与 `pnpm lint`。
+感谢[所有贡献者](https://github.com/haoran37/HnieOJ/graphs/contributors)和参与测试的师生。感谢 [KHG420](https://github.com/KHG420) 提交的早期业务接入方案。OpenAI Codex 参与了代码实现、回归测试和文档整理。
 
-## 里程碑计划
-
-- [ ] 对接鉴权与后端业务接口
-- [ ] 替换 mock 数据并完成全链路联调
-- [ ] 完善错误处理与边界状态体验
-- [ ] 优化首屏性能与构建体积
-- [ ] 补充测试与部署文档
-
-## 许可证
-
-本项目使用 [MIT License](./LICENSE) 开源。
+[MIT License](LICENSE) · © 2026 HaoRan Lyu

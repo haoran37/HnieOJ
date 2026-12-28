@@ -1,69 +1,89 @@
 <template>
-  <div 
-    class="contest-item" 
-    :class="{ 'is-compact': compact }"
-    :style="{ borderColor: statusStyle.borderColor }" 
+  <div
+    class="contest-item"
+    :class="[{ 'is-compact': compact }, `status-${statusKey}`]"
     @click="handleClick"
   >
-    
-    <div class="header-section" :style="statusStyle.header">
+    <div class="header-section">
       <div class="title-row">
         <div class="title-wrapper">
-          <n-tag :bordered="false" size="small" :type="statusConfig.type" class="status-badge">
+          <n-tag
+            :bordered="false"
+            size="small"
+            :type="statusConfig.type"
+            :color="statusTagColor"
+            class="status-badge"
+          >
             {{ statusConfig.text }}
           </n-tag>
-          <h3 class="title" :style="{ color: statusStyle.header.color }">
+          <h3 class="title">
             <n-ellipsis :line-clamp="compact ? 1 : 2" :tooltip="false">
               {{ title }}
             </n-ellipsis>
+            <n-icon
+              v-if="external"
+              :component="OpenIcon"
+              :size="compact ? 14 : 15"
+              class="external-icon"
+              title="外部链接比赛"
+            />
           </h3>
         </div>
-        
-        <div v-if="!compact" class="time-display desktop-time" :style="{ color: statusStyle.header.color }">
+
+        <div v-if="!compact" class="time-display desktop-time oj-mono oj-tabular">
           <n-icon :component="TimeIcon" />
-          <span class="time-text">{{ timeText }}</span>
+          <span class="time-text">{{ displayTimeText }}</span>
         </div>
       </div>
 
-      <div v-if="compact" class="time-display mobile-time" :style="{ color: statusStyle.header.color }">
+      <div v-if="compact" class="time-display mobile-time oj-mono oj-tabular">
         <n-icon :component="TimeIcon" />
-        <span class="time-text">{{ timeText }}</span>
+        <span class="time-text">{{ displayTimeText }}</span>
       </div>
     </div>
 
-    <div class="tags-section">
-      <n-space :size="[6, 6]" :wrap="true">
-        <n-tag 
-          v-for="tag in tags" 
-          :key="tag" 
-          :bordered="false" 
-          size="small" 
-          round
-          :style="getTagStyle(tag)"
+    <div v-if="visibleTags.length > 0" class="tags-section">
+      <div class="tags-list">
+        <n-tag
+          v-for="tag in visibleTags"
+          :key="tag"
+          size="small"
+          :color="NEUTRAL_TAG_COLOR"
+          class="contest-tag-chip"
         >
           {{ tag }}
         </n-tag>
-      </n-space>
+        <n-tooltip v-if="hiddenTags.length > 0" trigger="hover">
+          <template #trigger>
+            <n-tag
+              size="small"
+              :color="NEUTRAL_TAG_COLOR"
+              class="contest-tag-chip contest-tag-more"
+            >
+              +{{ hiddenTags.length }}
+            </n-tag>
+          </template>
+          {{ hiddenTags.join(' / ') }}
+        </n-tooltip>
+      </div>
     </div>
 
     <div class="footer-section">
       <div class="source-info">
-        <span class="label">来源：</span>
+        <span class="label">{{ sourceLabel }}</span>
         <span class="source-text">
-          <n-ellipsis style="max-width: 500px">{{ source }}</n-ellipsis>
+          <n-ellipsis>{{ source }}</n-ellipsis>
         </span>
       </div>
 
       <div class="meta-actions">
-        <div class="participant-info" :style="{ color: statusStyle.descColor }">
-          <n-icon 
-            :component="PeopleIcon"
-            size="18"
-          />
+        <div v-if="showParticipants" class="participant-info oj-tabular">
+          <n-icon :component="PeopleIcon" :size="17" />
           <span>{{ participantCount }}</span>
         </div>
+        <span v-else-if="metaText" class="meta-text oj-tabular">{{ metaText }}</span>
 
-        <n-tooltip trigger="hover" v-if="showFollow">
+        <n-tooltip v-if="showFollow" trigger="hover">
           <template #trigger>
             <button
               class="star-btn"
@@ -71,14 +91,14 @@
               :aria-label="isFollowed ? '取消关注比赛' : '关注比赛'"
               @click.stop="handleToggleFollow"
             >
-               <n-icon 
-                 size="18" 
-                 :component="isFollowed ? StarFilled : StarOutline" 
-                 :color="isFollowed ? '#f0a020' : '#999'" 
-               />
+              <n-icon
+                :size="18"
+                :component="isFollowed ? StarFilled : StarOutline"
+                :color="isFollowed ? '#f0a020' : 'var(--oj-text-tertiary)'"
+              />
             </button>
           </template>
-          {{ isFollowed ? '点击取消关注' : '关注后会邮件通知您' }}
+          {{ isFollowed ? '点击取消关注' : '关注后可在个人主页查看' }}
         </n-tooltip>
       </div>
     </div>
@@ -86,143 +106,218 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { 
-  TimeOutline as TimeIcon, 
+import { computed, ref, watch } from 'vue'
+import {
+  TimeOutline as TimeIcon,
   PeopleOutline as PeopleIcon,
   StarOutline,
-  Star as StarFilled
-} from '@vicons/ionicons5';
-import { useNotification } from 'naive-ui';
-import { useStatusTime } from '@/composables/useTime';
-import { stringToColor, stringToTextColor } from '@/utils/colorUtils';
-import { useUserStore } from '@/stores/userStore';
+  Star as StarFilled,
+  OpenOutline as OpenIcon,
+} from '@vicons/ionicons5'
+import { api, useAction, message } from '@/utils/api'
+import { useStatusTime } from '@/composables/useTime'
+import { useUserStore } from '@/stores/userStore'
 
-const props = withDefaults(defineProps<{
-  title: string;
-  tags: string[];
-  source: string;
-  beginTime: string;
-  endTime: string;
-  participantCount: number;
-  compact?: boolean; // 是否开启紧凑模式
-  showFollow?: boolean; // 是否开启关注按钮
-}>(), {
-  compact: false,
-  showFollow: true,
-});
+const RULE_PRIORITY = new Map<string, number>([
+  ['ACM', 0],
+  ['OI', 1],
+  ['IOI', 2],
+  ['ICPC', 3],
+  ['个人赛', 10],
+  ['团队赛', 11],
+])
+
+const NEUTRAL_TAG_COLOR = {
+  color: 'var(--oj-bg-muted)',
+  textColor: 'var(--oj-text-secondary)',
+  borderColor: 'var(--oj-border-color)',
+}
+
+const tagVisualWidth = (tag: string): number => {
+  let width = 0
+  for (const ch of tag) {
+    width += ch.charCodeAt(0) > 127 ? 2 : 1
+  }
+  return width
+}
+
+const formatEndedRange = (beginIso: string, endIso: string): string => {
+  const start = new Date(beginIso)
+  const end = new Date(endIso)
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return '已结束'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const sameDay =
+    start.getFullYear() === end.getFullYear() &&
+    start.getMonth() === end.getMonth() &&
+    start.getDate() === end.getDate()
+  if (sameDay) {
+    return `${start.getFullYear()}/${pad(start.getMonth() + 1)}/${pad(start.getDate())} ${pad(start.getHours())}:${pad(start.getMinutes())} - ${pad(end.getHours())}:${pad(end.getMinutes())}`
+  }
+  return `${pad(start.getMonth() + 1)}/${pad(start.getDate())} ${pad(start.getHours())}:${pad(start.getMinutes())} - ${pad(end.getMonth() + 1)}/${pad(end.getDate())} ${pad(end.getHours())}:${pad(end.getMinutes())}`
+}
+
+const props = withDefaults(
+  defineProps<{
+    activityId?: string
+    followed?: boolean
+    title: string
+    tags: string[]
+    source: string
+    beginTime: string
+    endTime: string
+    participantCount: number
+    compact?: boolean
+    showFollow?: boolean
+    external?: boolean
+    showParticipants?: boolean
+    metaText?: string
+    endedLabel?: string
+    sourceLabel?: string
+  }>(),
+  {
+    compact: false,
+    showFollow: true,
+    external: false,
+    showParticipants: true,
+    metaText: '',
+    endedLabel: '已结束',
+    sourceLabel: '来源：',
+  },
+)
 
 const emit = defineEmits<{
   (event: 'click'): void
 }>()
-const notification = useNotification();
-const userStore = useUserStore();
+const { run } = useAction()
+const userStore = useUserStore()
 
 const handleClick = () => {
   emit('click')
 }
 
-const isFollowed = ref(false);
+const isFollowed = ref(!!props.followed)
+watch(
+  () => props.followed,
+  (val) => {
+    isFollowed.value = !!val
+  },
+)
 
-const handleToggleFollow = () => {
-  if (!userStore.isEmailBound) {
-    notification.error({
-      content: '关注失败',
-      meta: '您尚未绑定邮箱，无法接收比赛通知。请前往个人中心设置。',
-      duration: 3000,
-      keepAliveOnHover: true
-    });
-    return;
-  }
-
-  isFollowed.value = !isFollowed.value;
-
-  if (isFollowed.value) {
-    console.log('Event: Follow Contest Success');
-    notification.success({
-      content: '关注成功',
-      meta: '比赛开始前将通过邮件通知您',
-      duration: 2500
-    });
-  } else {
-    console.log('Event: Unfollow Contest');
-    notification.info({
-      content: '已取消关注',
-      duration: 2000
-    });
-  }
-};
+function handleToggleFollow() {
+  if (!userStore.isLogin || !props.activityId) return message.warning('请先登录')
+  run(async () => {
+    await api('/activities/' + props.activityId + '/favorite', { favorite: !isFollowed.value })
+    isFollowed.value = !isFollowed.value
+    message.success(isFollowed.value ? '已关注' : '已取消关注')
+  })
+}
 
 const { contestStatus, timeText } = useStatusTime(
-  props.beginTime,
-  props.endTime
-);
+  () => props.beginTime,
+  () => props.endTime,
+)
 
-const statusStyle = computed(() => {
-  const defaultStyle = {
-    header: { backgroundColor: '#f0f9f4', color: '#18a058' },
-    descColor: '#999',
-    borderColor: '#18a05880',
+const statusKey = computed(() => {
+  if (contestStatus.value === 1) return 'running'
+  if (contestStatus.value === 2) return 'ended'
+  return 'upcoming'
+})
+
+const statusConfig = computed<{ text: string; type: 'success' | 'warning' | 'default' }>(() => {
+  if (contestStatus.value === 1) return { text: '进行中', type: 'warning' }
+  if (contestStatus.value === 2) return { text: props.endedLabel, type: 'default' }
+  return { text: '未开始', type: 'success' }
+})
+
+const statusTagColor = computed(() => {
+  if (contestStatus.value !== 2) return undefined
+  return {
+    color: 'var(--contest-badge-bg)',
+    textColor: 'var(--contest-badge-text)',
+    borderColor: 'transparent',
   }
-  const configs: Record<number, { header: { backgroundColor: string; color: string }; descColor: string; borderColor: string }> = {
-    0: { 
-      header: { backgroundColor: '#f0f9f4', color: '#18a058' }, 
-      descColor: '#999',
-      borderColor: '#18a05880' 
-    },
-    1: { 
-      header: { backgroundColor: '#fdf6ec', color: '#D5A000' }, 
-      descColor: '#D5A000',
-      borderColor: '#D5A00090'
-    },
-    2: { 
-      header: { backgroundColor: '#fef0f0', color: '#f56c6c' }, 
-      descColor: '#f56c6c',
-      borderColor: '#f56c6c90'
-    }
-  };
-  return configs[contestStatus.value] ?? defaultStyle
-});
+})
 
-const statusConfig = computed(() => {
-  const defaultConfig: { text: string; type: 'success' | 'warning' | 'error' } = {
-    text: '未开始',
-    type: 'success',
+const displayTimeText = computed(() => {
+  if (contestStatus.value === 2) {
+    return formatEndedRange(props.beginTime, props.endTime)
   }
-  const map: Record<number, { text: string; type: 'success' | 'warning' | 'error' }> = {
-    0: { text: '未开始', type: 'success' as const },
-    1: { text: '进行中', type: 'warning' as const },
-    2: { text: '已结束', type: 'error' as const }
-  };
-  return map[contestStatus.value] ?? defaultConfig
-});
+  return timeText.value
+})
 
-const getTagStyle = (tag: string) => ({
-  backgroundColor: stringToColor(tag),
-  color: stringToTextColor(tag)
-});
+const sortedTags = computed(() => {
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const raw of props.tags || []) {
+    const trimmed = raw?.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push(trimmed)
+  }
+  return unique.sort((a, b) => {
+    const pa = RULE_PRIORITY.get(a.toUpperCase()) ?? RULE_PRIORITY.get(a) ?? 100
+    const pb = RULE_PRIORITY.get(b.toUpperCase()) ?? RULE_PRIORITY.get(b) ?? 100
+    if (pa !== pb) return pa - pb
+    const widthDiff = tagVisualWidth(a) - tagVisualWidth(b)
+    if (widthDiff !== 0) return widthDiff
+    return a.localeCompare(b, 'zh-CN', { numeric: true })
+  })
+})
+
+const maxVisibleTags = computed(() => (props.compact ? 3 : 6))
+const visibleTags = computed(() => sortedTags.value.slice(0, maxVisibleTags.value))
+const hiddenTags = computed(() => sortedTags.value.slice(maxVisibleTags.value))
 </script>
 
 <style scoped lang="less">
 .contest-item {
-  background: #fff;
-  border: 2px solid #efeff5;
-  border-radius: 8px;
+  --contest-header-bg: rgba(24, 160, 88, 0.08);
+  --contest-accent: #18a058;
+  --contest-border: rgba(24, 160, 88, 0.36);
+  --contest-desc: #15803d;
+  --contest-badge-bg: rgba(24, 160, 88, 0.14);
+  --contest-badge-text: #15803d;
+
+  background: var(--oj-bg-card);
+  border: 1px solid var(--contest-border);
+  border-left: 3px solid var(--contest-accent);
+  border-radius: var(--oj-radius-md);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  &.status-running {
+    --contest-header-bg: rgba(240, 160, 32, 0.1);
+    --contest-accent: #c98a00;
+    --contest-border: rgba(213, 154, 0, 0.42);
+    --contest-desc: #b47800;
+    --contest-badge-bg: rgba(240, 160, 32, 0.18);
+    --contest-badge-text: #b47800;
   }
 
-  // Header 区域
+  &.status-ended {
+    --contest-header-bg: rgba(148, 163, 184, 0.12);
+    --contest-accent: #6b7280;
+    --contest-border: rgba(107, 114, 128, 0.30);
+    --contest-desc: #7c8594;
+    --contest-badge-bg: rgba(107, 114, 128, 0.14);
+    --contest-badge-text: #6b7280;
+  }
+
+  &:hover {
+    box-shadow: var(--oj-shadow-sm);
+    border-color: var(--contest-accent);
+  }
+
   .header-section {
-    padding: 12px 16px;
-    border-bottom: 1px solid rgba(0,0,0,0.03);
+    padding: 10px 16px;
+    background-color: var(--contest-header-bg);
+    color: var(--contest-accent);
+    border-bottom: 1px solid var(--oj-border-subtle);
 
     .title-row {
       display: flex;
@@ -238,64 +333,123 @@ const getTagStyle = (tag: string) => ({
       flex: 1;
       min-width: 0;
 
-      .status-badge { 
-        flex-shrink: 0; 
-        font-weight: bold; 
+      .status-badge {
+        flex-shrink: 0;
+        font-weight: 700;
+        height: 24px;
+        line-height: 24px;
+        padding: 0 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        --n-height: 24px;
+        --n-font-size: 12.5px;
+
+        :deep(.n-tag__content) {
+          display: inline-flex;
+          align-items: center;
+          line-height: 1;
+        }
       }
-      
+
       .title {
         margin: 0;
-        font-size: 18px;
-        font-weight: bold;
-        line-height: 1.4;
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 25px;
+        color: var(--contest-accent);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+
+        .external-icon {
+          flex-shrink: 0;
+          opacity: 0.72;
+        }
       }
     }
 
     .time-display {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       font-size: 13px;
-      font-family: 'Monaco', monospace;
       font-weight: 500;
       white-space: nowrap;
-      
+      color: var(--contest-desc);
+
       &.desktop-time {
         margin-left: auto;
         flex-shrink: 0;
+        min-height: 25px;
       }
-      
+
       &.mobile-time {
         margin-top: 6px;
         font-size: 12px;
-        opacity: 0.9;
+        opacity: 0.92;
       }
     }
   }
 
-  // Tags 区域
   .tags-section {
-    padding: 10px 16px 6px;
+    padding: 8px 16px 4px;
+
+    .tags-list {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .contest-tag-chip {
+      font-weight: 400;
+      height: 20px;
+      line-height: 20px;
+      padding: 0 6px;
+      --n-height: 20px;
+      --n-font-size: 11.5px;
+      --n-padding: 0 6px;
+
+      :deep(.n-tag__content) {
+        display: inline-flex;
+        align-items: center;
+        line-height: 1;
+      }
+    }
+
+    .contest-tag-more {
+      cursor: default;
+    }
   }
 
-  // Footer 区域
   .footer-section {
-    padding: 6px 16px 12px;
+    padding: 4px 16px 10px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
 
     .source-info {
       font-size: 13px;
-      color: #888;
+      color: var(--oj-text-tertiary);
       display: flex;
       align-items: center;
       gap: 4px;
-      
-      .label { white-space: nowrap; }
-      .source-text { 
-        color: #2080f0; 
-        font-weight: 500; 
+      min-width: 0;
+      flex: 1;
+
+      .label {
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .source-text {
+        color: var(--oj-color-info);
+        font-weight: 500;
+        min-width: 0;
+        flex: 1;
       }
     }
 
@@ -303,15 +457,24 @@ const getTagStyle = (tag: string) => ({
       display: flex;
       align-items: center;
       gap: 12px;
+      flex-shrink: 0;
 
       .participant-info {
         display: flex;
         align-items: center;
         gap: 4px;
         font-size: 14px;
+        color: var(--contest-desc);
         white-space: nowrap;
       }
-      
+
+      .meta-text {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--contest-desc);
+        white-space: nowrap;
+      }
+
       .star-btn {
         display: flex;
         align-items: center;
@@ -328,27 +491,27 @@ const getTagStyle = (tag: string) => ({
           outline-offset: 2px;
         }
 
-        &:hover { background-color: rgba(0,0,0,0.05); }
+        &:hover {
+          background-color: var(--oj-bg-hover);
+        }
       }
     }
   }
 }
 
-// 紧凑模式下的样式微调
 .contest-item.is-compact {
-  border-width: 1px;
-  
+  border: 1px solid var(--contest-border);
+
   .header-section {
     padding: 10px 12px;
-    flex-direction: column;
-    align-items: flex-start;
-    
+
     .title-row {
       width: 100%;
     }
-    
-    .title-wrapper {
-      .title { font-size: 17px; }
+
+    .title-wrapper .title {
+      font-size: 18px;
+      line-height: 24px;
     }
   }
 
@@ -358,6 +521,31 @@ const getTagStyle = (tag: string) => ({
 
   .footer-section {
     padding: 4px 12px 10px;
+  }
+}
+
+html[data-theme='dark'] {
+  .contest-item {
+    --contest-header-bg: rgba(52, 211, 153, 0.11);
+    --contest-accent: #34d399;
+    --contest-border: rgba(52, 211, 153, 0.34);
+    --contest-desc: #6ee7b7;
+
+    &.status-running {
+      --contest-header-bg: rgba(251, 191, 36, 0.12);
+      --contest-accent: #fbbf24;
+      --contest-border: rgba(251, 191, 36, 0.36);
+      --contest-desc: #fcd34d;
+    }
+
+    &.status-ended {
+      --contest-header-bg: rgba(148, 163, 184, 0.09);
+      --contest-accent: #94a3b8;
+      --contest-border: rgba(148, 163, 184, 0.24);
+      --contest-desc: #7d8da1;
+      --contest-badge-bg: rgba(148, 163, 184, 0.16);
+      --contest-badge-text: #94a3b8;
+    }
   }
 }
 </style>

@@ -4,7 +4,7 @@
       <div class="layout-left">
         <AnnouncementCard />
         <RankListTable />
-        <RecentDiscussions />
+        <RecentDiscussions v-if="userStore.config.discussEnabled !== false" />
       </div>
       <div class="layout-right">
         <RecentContests />
@@ -28,70 +28,44 @@ import TopRatingList from './components/TopRatingList.vue'
 import UserSearchBox from './components/UserSearchBox.vue'
 import FriendLinks from './components/FriendLinks.vue'
 import TopContributorList from './components/TopContributorList.vue'
+import { useUserStore } from '@/stores/userStore'
 
 defineOptions({ name: 'OjHomePage' })
+const userStore = useUserStore()
 </script>
 
 <style scoped lang="less">
 .page-container {
   width: 100%;
   margin: 0 auto;
-  box-sizing: border-box;
 }
 
 .main-layout {
-  display: flex;
-  flex-direction: row;
-  width: 100%;
-  gap: 14px;
-  align-items: flex-start;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: minmax(0, 65fr) minmax(0, 35fr);
+  gap: 16px;
+  align-items: start;
 }
 
-.layout-left {
-  flex: 1 1 65%;
-  min-width: 0;
-}
-
+.layout-left,
 .layout-right {
-  flex: 0 0 35%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   min-width: 0;
 }
 
-.page-container * {
-  word-wrap: break-word;
-  word-break: break-word;
-  white-space: normal;
-  overflow-wrap: break-word;
-  box-sizing: border-box;
-  max-width: 100%;
-}
-
-@media (max-width: 768px) {
+@media (max-width: 1120px) {
   .main-layout {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 62fr) minmax(320px, 38fr);
     gap: 14px;
   }
-  .layout-left,
-  .layout-right {
-    flex: 1 1 auto;
-    width: 100%;
+}
+
+@media (max-width: 900px) {
+  .main-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
-}
-
-.layout-left > *,
-.layout-right > * {
-  margin-bottom: 14px;
-  width: 100%;
-}
-.layout-left > :last-child,
-.layout-right > :last-child {
-  margin-bottom: 0;
-}
-
-:deep(.n-table-cell) {
-  white-space: normal;
-  word-break: break-all;
-  max-width: 0;
 }
 </style>

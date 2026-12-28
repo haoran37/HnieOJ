@@ -1,290 +1,286 @@
-import { ref, reactive, h } from 'vue';
-import { useRouter } from 'vue-router';
-import { NButton, NTag, NSpace, useMessage, NPopconfirm } from 'naive-ui';
-import { formatFullTime } from '@/composables/useTime';
+import { ref, reactive, h } from 'vue'
+import { useRouter } from 'vue-router'
+import { NButton, NTag, NSpace, useMessage, NPopconfirm, type DataTableColumns } from 'naive-ui'
+import { api, loadData as load } from '@/utils/api'
+import {
+  addProblem,
+  addProblems,
+  listActivities,
+  readActivity,
+  saveActivity,
+  useActivityPublication,
+} from './activity'
 
 export function useTrainingManage() {
-  const router = useRouter();
-  const message = useMessage();
+  const router = useRouter()
+  const message = useMessage()
 
-  const loading = ref(false);
-  const tableData = ref<any[]>([]);
-  const searchKeyword = ref('');
+  const loading = ref(false)
+  const error = ref('')
+  const tableData = ref<any[]>([])
+  const searchKeyword = ref('')
 
   const pagination = reactive({
     page: 1,
     pageSize: 10,
     itemCount: 0,
-    showSizePicker: true,
-    pageSizes: [10, 20, 50],
     onChange: (page: number) => {
-      pagination.page = page;
-      fetchTrainings();
+      pagination.page = page
+      void fetchTrainings()
     },
     onUpdatePageSize: (pageSize: number) => {
-      pagination.pageSize = pageSize;
-      pagination.page = 1;
-      fetchTrainings();
+      pagination.pageSize = pageSize
+      pagination.page = 1
+      void fetchTrainings()
+    },
+  })
+
+  let listReqId = 0
+  const fetchTrainings = async () => {
+    const req = ++listReqId
+    loading.value = true
+    error.value = ''
+    try {
+      const rows = await listActivities('training', searchKeyword.value.trim(), pagination)
+      if (req !== listReqId) return
+      tableData.value = rows
+    } catch (err) {
+      if (req === listReqId) {
+        error.value = (err as Error).message || '加载题单列表失败'
+      }
+    } finally {
+      if (req === listReqId) loading.value = false
     }
-  });
-
-  const fetchTrainings = () => {
-    loading.value = true;
-    console.log('API Request: GET /api/admin/training/list', {
-      page: pagination.page,
-      limit: pagination.pageSize,
-      keyword: searchKeyword.value
-    });
-
-    // Mock Data
-    setTimeout(() => {
-      const mockData = Array.from({ length: pagination.pageSize }, (_, i) => {
-        const id = (pagination.page - 1) * pagination.pageSize + i + 1;
-        return {
-          id: id,
-          trainingId: 1000 + id,
-          title: `Training Plan ${id}`,
-          problemCount: Math.floor(Math.random() * 50) + 10,
-          author: 'admin',
-          createTime: formatFullTime('2023-01-01 12:00:00'),
-          status: i % 2 === 0 // true: active, false: closed
-        };
-      });
-      
-      tableData.value = mockData;
-      pagination.itemCount = 100;
-      loading.value = false;
-    }, 500);
-  };
+  }
 
   const handleSearch = () => {
-    pagination.page = 1;
-    fetchTrainings();
-  };
+    pagination.page = 1
+    void fetchTrainings()
+  }
 
   const handlePageChange = (page: number) => {
-    pagination.page = page;
-    fetchTrainings();
-  };
+    pagination.page = page
+    void fetchTrainings()
+  }
 
-  const handleDelete = (row: any) => {
-    console.log('API Request: DELETE /api/admin/training', { id: row.id });
-    message.success(`删除题单 ${row.title} 成功`);
-    fetchTrainings();
-  };
+  const handleDelete = (row: { id: number }) =>
+    load(loading, async () => {
+      await api('/admin/activities/' + row.id, undefined, 'DELETE')
+      message.success('已删除')
+      await fetchTrainings()
+    })
 
-  const _handleToggleStatus = (row: any) => {
-    const newStatus = !row.status;
-    console.log('API Request: PUT /api/admin/training/status', { id: row.id, status: newStatus });
-    row.status = newStatus;
-    message.success(`题单 ${row.title} 已${newStatus ? '激活' : '关闭'}`);
-  };
+  const publicationButton = useActivityPublication('题单', loading, fetchTrainings)
 
-  const columns = [
+  const columns: DataTableColumns<any> = [
     {
       title: '编号',
       key: 'trainingId',
-      width: 100
+      width: 84,
+      render: (row: any) => h('span', { class: 'oj-mono oj-tabular' }, row.trainingId),
     },
     {
       title: '名称',
       key: 'title',
-      minWidth: 200,
+      minWidth: 220,
+      className: 'col-title',
+      ellipsis: { tooltip: true },
       render(row: any) {
         return h(
           'a',
           {
             href: `/training/${row.trainingId}`,
             target: '_blank',
-            style: 'color: #007BFF; text-decoration: none; cursor: pointer;',
+            class: 'oj-link',
             onClick: (e: Event) => {
-              e.preventDefault();
-              router.push(`/training/${row.trainingId}`);
-            }
+              e.preventDefault()
+              window.open(`/training/${row.trainingId}`, '_blank')
+            },
           },
-          row.title
-        );
-      }
+          row.title,
+        )
+      },
     },
-    { title: '题目数', key: 'problemCount', width: 100 },
-    { title: '创建者', key: 'author', width: 120 },
+    {
+      title: '题目数',
+      key: 'problemCount',
+      width: 90,
+      align: 'center',
+      render: (row: any) => h('span', { class: 'oj-tabular' }, row.problemCount),
+    },
+    { title: '创建者', key: 'author', width: 120, ellipsis: { tooltip: true } },
     {
       title: '状态',
       key: 'status',
-      width: 100,
+      width: 86,
+      align: 'center',
       render(row: any) {
         return h(
           NTag,
-          { type: row.status ? 'success' : 'error', size: 'small' },
-          { default: () => (row.status ? '激活' : '关闭') }
-        );
-      }
+          { type: row.status ? 'success' : 'default', bordered: false, size: 'small' },
+          { default: () => (row.status ? '已发布' : '未发布') },
+        )
+      },
     },
     {
       title: '操作',
       key: 'actions',
-      width: 200,
+      width: 190,
       fixed: 'right',
       render(row: any) {
-        return h(NSpace, {}, {
-          default: () => [
-            h(
-              NButton,
-              {
-                size: 'small',
-                type: 'primary',
-                onClick: () => router.push({ name: 'AdminTrainingEdit', params: { id: row.id } })
-              },
-              { default: () => '编辑' }
-            ),
-            h(
-              NPopconfirm,
-              {
-                onPositiveClick: () => handleDelete(row)
-              },
-              {
-                trigger: () => h(
-                  NButton,
-                  {
-                    size: 'small',
-                    type: 'error'
-                  },
-                  { default: () => '删除' }
-                ),
-                default: () => '确定删除该题单吗？'
-              }
-            )
-          ]
-        });
-      }
-    }
-  ];
+        return h(
+          NSpace,
+          { size: 6 },
+          {
+            default: () => [
+              h(
+                NButton,
+                {
+                  size: 'tiny',
+                  type: 'primary',
+                  secondary: true,
+                  onClick: () => router.push({ name: 'AdminTrainingEdit', params: { id: row.id } }),
+                },
+                { default: () => '编辑' },
+              ),
+              publicationButton(row),
+              h(
+                NPopconfirm,
+                {
+                  onPositiveClick: () => handleDelete(row),
+                },
+                {
+                  trigger: () =>
+                    h(
+                      NButton,
+                      {
+                        size: 'tiny',
+                        type: 'error',
+                        secondary: true,
+                      },
+                      { default: () => '删除' },
+                    ),
+                  default: () => '确定删除该题单吗？',
+                },
+              ),
+            ],
+          },
+        )
+      },
+    },
+  ]
 
   return {
     loading,
+    error,
     tableData,
     pagination,
     columns,
     searchKeyword,
     handleSearch,
     handlePageChange,
-    fetchTrainings
-  };
+    fetchTrainings,
+  }
 }
 
 export function useTrainingForm() {
-  const router = useRouter();
-  const message = useMessage();
-  const loading = ref(false);
+  const router = useRouter()
+  const message = useMessage()
+  const loading = ref(false)
+  const hasLoaded = ref(false)
+  const loadError = ref('')
+  const loadErrorStatus = ref<'403' | '404' | '500'>('404')
 
   const formValue = reactive({
     title: '',
-    type: 'Official', // Official or User
+    permission: 'Public',
+    trainingOrder: 0,
+    tags: [] as string[],
+    key: '',
+    locked: false,
+    accountList: [] as { uid: number; username: string }[],
+    rule: 'ACM',
+    type: 'Official',
     description: '',
     status: true,
-    problems: [] as any[]
-  });
+    problems: [] as any[],
+  })
 
   const typeOptions = [
     { label: '官方精选', value: 'Official' },
-    { label: '用户分享', value: 'User' }
-  ];
+    { label: '用户分享', value: 'User' },
+  ]
 
-  const problemInput = ref('');
+  const problemInput = ref('')
 
-  const handleAddProblem = () => {
-    if (!problemInput.value) return;
-    
-    loading.value = true;
-    console.log('API Request: GET /api/admin/problem/check', { pid: problemInput.value });
-    
-    // Mock check
-    setTimeout(() => {
-      const exists = Math.random() > 0.2; // 80% chance exists
-      if (exists) {
-        const newProblem = {
-          id: problemInput.value, // Use problemId as unique key
-          problemId: problemInput.value,
-          title: `Problem ${problemInput.value}`,
-          difficulty: ['Low', 'Mid', 'High'][Math.floor(Math.random() * 3)]
-        };
-        formValue.problems.push(newProblem);
-        problemInput.value = '';
-        message.success('添加成功');
-      } else {
-        message.error('题目不存在');
-      }
-      loading.value = false;
-    }, 300);
-  };
+  const handleAddProblem = () => addProblem(problemInput, formValue.problems, loading)
+
+  const handlePickProblems = (rows: Array<{ id: string; title: string; difficulty: number }>) => {
+    const added = addProblems(rows, formValue.problems, false)
+    if (added > 0) {
+      message.success(`已添加 ${added} 道题目`)
+    }
+  }
 
   const handleRemoveProblem = (index: number) => {
-    formValue.problems.splice(index, 1);
-  };
+    formValue.problems.splice(index, 1)
+  }
 
   const handleMoveUp = (index: number) => {
     if (index > 0) {
-      const temp = formValue.problems[index];
-      formValue.problems[index] = formValue.problems[index - 1];
-      formValue.problems[index - 1] = temp;
+      const temp = formValue.problems[index]
+      formValue.problems[index] = formValue.problems[index - 1]
+      formValue.problems[index - 1] = temp
     }
-  };
+  }
 
   const handleMoveDown = (index: number) => {
     if (index < formValue.problems.length - 1) {
-      const temp = formValue.problems[index];
-      formValue.problems[index] = formValue.problems[index + 1];
-      formValue.problems[index + 1] = temp;
+      const temp = formValue.problems[index]
+      formValue.problems[index] = formValue.problems[index + 1]
+      formValue.problems[index + 1] = temp
     }
-  };
+  }
 
-  const handleSubmit = (isEdit: boolean, id?: string) => {
-    if (!formValue.title) {
-      message.warning('请输入题单名称');
-      return;
+  const handleSubmit = (isEdit: boolean, id?: string, onSuccess?: () => void) =>
+    load(loading, async () => {
+      if (isEdit && !id) throw Error('缺少编号')
+      await saveActivity('training', formValue, isEdit ? id : undefined)
+      onSuccess?.()
+      message.success('已保存')
+      await router.push('/admin/training/list')
+    })
+
+  const loadData = async (id: string) => {
+    loading.value = true
+    hasLoaded.value = false
+    loadError.value = ''
+    try {
+      Object.assign(formValue, await readActivity(id))
+      hasLoaded.value = true
+    } catch (err) {
+      const status = (err as { status?: number })?.status
+      loadErrorStatus.value = status === 404 ? '404' : status === 403 || status === 401 ? '403' : '500'
+      loadError.value = (err as Error).message || '无法加载该题单'
+    } finally {
+      loading.value = false
     }
-    
-    loading.value = true;
-    const api = isEdit ? `/api/admin/training/${id}` : '/api/admin/training';
-    const method = isEdit ? 'PUT' : 'POST';
-    
-    console.log(`API Request: ${method} ${api}`, formValue);
-
-    setTimeout(() => {
-      message.success(isEdit ? '更新成功' : '创建成功');
-      loading.value = false;
-      router.push({ name: 'AdminTrainingList' });
-    }, 500);
-  };
-
-  // Load data for edit
-  const loadData = (id: string) => {
-    loading.value = true;
-    console.log(`API Request: GET /api/admin/training/${id}`);
-    
-    setTimeout(() => {
-      formValue.title = `Training Plan ${id}`;
-      formValue.type = 'Official';
-      formValue.description = '# Description\n\nThis is a training plan.';
-      formValue.status = true;
-      formValue.problems = [
-        { id: 1, problemId: '1001', title: 'A+B Problem', difficulty: 'Low' },
-        { id: 2, problemId: '1002', title: 'Matrix', difficulty: 'Mid' }
-      ];
-      loading.value = false;
-    }, 500);
-  };
+  }
 
   return {
     formValue,
     typeOptions,
     problemInput,
     loading,
+    hasLoaded,
+    loadError,
+    loadErrorStatus,
     handleAddProblem,
+    handlePickProblems,
     handleRemoveProblem,
     handleMoveUp,
     handleMoveDown,
     handleSubmit,
-    loadData
-  };
+    loadData,
+  }
 }

@@ -1,160 +1,129 @@
 <template>
-  <BoardCard title="Top 贡献" class="top-contribution-card">
+  <BoardCard title="Top 贡献" class="leader-card">
     <template #icon>
-      <n-icon size="22"><RibbonIcon /></n-icon>
+      <n-icon :size="20"><RibbonIcon /></n-icon>
+    </template>
+
+    <template #extra>
+      <n-button
+        text
+        size="small"
+        type="primary"
+        aria-label="View all Top 贡献"
+        @click="handleViewAll"
+      >
+        查看全部 →
+      </n-button>
     </template>
 
     <n-spin :show="loading">
-      <div class="table-container">
-        <n-table 
-          :bordered="false" 
-          :single-line="false" 
-          size="small" 
-          class="contribution-table"
-        >
-          <thead>
-            <tr>
-              <th style="width: 50px; font-size: 18px;">#</th>
-              <th style="font-size: 18px;">专业</th>
-              <th style="font-size: 18px;">姓名</th>
-              <th style="width: 80px; font-size: 18px;">贡献值</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(user, index) in contributionList" :key="index">
-              <td class="index-col">{{ index + 1 }}</td>
-              <td>{{ user.major }}</td>
-              <td class="name-col">{{ user.name }}</td>
-              <td class="score-col">{{ user.contribution }}</td>
-            </tr>
-          </tbody>
-        </n-table>
-        
-        <n-empty v-if="!loading && contributionList.length === 0" description="暂无数据" />
-      </div>
+      <n-table
+        v-if="contributionList.length > 0"
+        :bordered="false"
+        :single-line="true"
+        size="small"
+        class="leader-table"
+      >
+        <thead>
+          <tr>
+            <th style="width: 44px">#</th>
+            <th>专业</th>
+            <th>姓名</th>
+            <th style="width: 72px; text-align: right">贡献值</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(user, index) in contributionList" :key="index">
+            <td class="index-col oj-tabular">{{ index + 1 }}</td>
+            <td class="major-col">{{ user.major || '—' }}</td>
+            <td class="name-col">{{ user.name }}</td>
+            <td class="score-col oj-tabular">{{ user.contribution }}</td>
+          </tr>
+        </tbody>
+      </n-table>
+      <n-empty v-else-if="!loading" description="暂无数据" size="small" class="empty-block" />
     </n-spin>
-
-    <div class="card-footer">
-      <div></div>
-      <n-button text class="blue-link" @click="handleViewAll">
-        View all ->
-      </n-button>
-    </div>
   </BoardCard>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
-import { RibbonOutline as RibbonIcon } from '@vicons/ionicons5';
-import BoardCard from '@/components/BoardCard.vue';
+import { api, loadData } from '@/utils/api'
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { RibbonOutline as RibbonIcon } from '@vicons/ionicons5'
+import BoardCard from '@/components/BoardCard.vue'
 
 interface ContributionUser {
-  major: string;
-  name: string;
-  contribution: number;
+  major: string
+  name: string
+  contribution: number
 }
 
-const router = useRouter();
-const loading = ref(false);
-const contributionList = ref<ContributionUser[]>([]);
+const router = useRouter()
+const loading = ref(false)
+const contributionList = ref<ContributionUser[]>([])
 
-// 异步请求占位
-const fetchTopContributions = async () => {
-  loading.value = true;
-  try {
-    // 模拟异步请求
-    setTimeout(() => {
-      contributionList.value = Array.from({ length: 10 }, () => ({
-        major: '软件工程XXXX',
-        name: 'XXX',
-        contribution: 256
-      }));
-      loading.value = false;
-    }, 400);
-  } catch (_e) {
-    loading.value = false;
-  }
-};
+const fetchTopContributions = () =>
+  loadData(loading, async () => {
+    const rows = await api<ContributionUser[]>('/leaders?by=contribution')
+    contributionList.value = rows.slice(0, 10)
+  })
 
-const handleViewAll = () => {
-  //TODO: 带参
-  router.push('/rank');
-}
+const handleViewAll = () => router.push({ path: '/rank', query: { by: 'contribution' } })
 
-onMounted(fetchTopContributions);
+onMounted(fetchTopContributions)
 </script>
 
 <style scoped lang="less">
-.top-contribution-card {
-  :deep(.n-card__content) {
-    padding: 0;
+.leader-card {
+  :deep(.card-content) {
+    padding: 8px 14px 12px;
   }
 }
 
-.table-container {
+.leader-table {
   width: 100%;
-}
-
-.contribution-table {
-  width: 100%;
-  border-collapse: collapse;
 
   th {
-    background-color: #f8f9fa;
-    font-weight: bold;
-    color: #333;
-    text-align: center;
-    border-bottom: 1px solid #e0e0e0;
-    border-right: 1px solid #e0e0e0;
-    padding: 8px 4px;
-    &:last-child { border-right: none; }
-  }
-
-  tbody tr {
-    // 灰白间隔逻辑
-    &:nth-child(even) td {
-      background-color: #f7f7f7; 
-    }
-    &:nth-child(odd) td {
-      background-color: #ffffff;
-    }
-    &:hover td {
-      background-color: #f0faff;
-    }
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--oj-text-primary);
+    padding: 8px 6px;
+    line-height: 1.4;
   }
 
   td {
-    text-align: center;
-    padding: 6px 4px;
-    border-right: 1px solid #ddd;
-    border-bottom: 1px solid #ddd;
-    background-color: transparent; 
-    
-    &:last-child {
-      border-right: none;
-    }
+    font-size: 14px;
+    font-weight: 400;
+    padding: 6px 6px;
+    line-height: 1.6;
+    color: var(--oj-text-primary);
   }
 
-  .index-col { font-weight: bold; color: #666; }
-  .name-col { color: #333; }
-  .score-col { font-weight: bold; color: #333; }
+  .index-col {
+    font-weight: 700;
+    color: var(--oj-text-secondary);
+  }
+
+  .major-col {
+    color: var(--oj-text-primary);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .name-col {
+    color: var(--oj-text-primary);
+    font-weight: 400;
+  }
+
+  .score-col {
+    text-align: right;
+    font-weight: 700;
+    color: var(--oj-text-primary);
+  }
 }
 
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  background-color: #fff;
-
-  .blue-link {
-    color: #2080f0;
-    font-size: 13px;
-    font-weight: 500;
-    &:hover {
-      text-decoration: underline;
-    }
-  }
+.empty-block {
+  padding: 20px 0;
 }
 </style>

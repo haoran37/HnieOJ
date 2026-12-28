@@ -1,65 +1,31 @@
-# 贡献指南
+# 参与 HnieOJ 开发
 
-感谢你对 HnieOJ Frontend 的关注与贡献。
+欢迎提交可复现的问题、用例、界面与文档改进。新功能先在 [Issues](https://github.com/haoran37/HnieOJ/issues) 说明谁会使用、当前如何操作以及希望改善什么。安全问题请走[私密反馈](SECURITY.md)。
 
-## 开始之前
+## 从本地开始
 
-1. 请先阅读 `README.md`，了解项目状态与目录结构。
-2. 本项目当前仍处于开发中（WIP），欢迎提交 bug 修复与小步改进。
-3. 如涉及较大改动，建议先提 Issue 讨论方案。
+从 `main` 新建主题分支。按 [README](README.md) 启动开发环境，用独立数据目录和虚构账号验证。每个 PR 聚焦一项变更，跨仓库变更请相互链接并说明部署顺序。
 
-## 本地开发
-
-```bash
-pnpm install
-pnpm dev
+```sh
+pnpm install --frozen-lockfile
+pnpm lint:encoding
+pnpm exec eslint . --quiet
+pnpm build
+node scripts/markdown-images-smoke.mjs
 ```
 
-## 分支策略
+浏览器测试需要 Chromium 或 Edge。可用 `OJ_BROWSER_EXE` 指定可执行文件。Markdown 专项脚本会自己启动 Vite。其余 `scripts/*-smoke.cjs` 可能写入或删除数据，须逐个使用新建的本地后端，确保测试端口未映射到在用站点。常用测试账号为初始管理员，密码 `test-only-123`，注册策略为 `open`，仅限隔离环境。
 
-分支模型为 `main`（发布）+ `develop`（集成）：请一律基于 `develop` 分支提交 PR，经 CI 门禁与维护者审核后合入 `develop`；积累稳定后由维护者合并 `develop` → `main`，并打版本 tag 触发发布。
+修改界面时请检查窄屏、深色模式和键盘操作，并附脱敏截图。接口变化请同时更新相关类型与失败状态。
 
-- 发布由 `v*` tag 触发 `Deploy to GitHub Pages` 工作流；`main` 的日常推送不会发布。
-- CI 门禁（全部通过才可合并）：UTF-8 编码检查、ESLint、`vue-tsc` 类型检查、Vite 生产构建、gitleaks 密钥扫描；PR 另有依赖成分审查。
+## 0.x 维护清单
 
-## 提交前检查
+- 评分与贡献机制仍在设计。若改动排行榜，请分别说明访客、已登录用户和没有记录时的行为。
+- 定期运行 `pnpm audit --prod`。当前 Markdown 编辑器的间接依赖仍有告警，重点跟踪 `markdown-it`、`linkify-it` 和旧版 VuePress 工具链。升级时分别检查浏览器实际引入的代码和构建工具，验证公式、代码块、外链、图片预览和历史题面。请勿只为消除告警而强制覆盖不兼容的主版本。
+- 旧版页面接入工作见 [#15](https://github.com/haoran37/HnieOJ/pull/15)。回归收藏、榜单与资料切换时，关注慢请求返回后覆盖新状态的问题。
 
-请先执行以下命令并确保通过：
+## 提交与版本
 
-```bash
-pnpm lint:all      # ESLint + UTF-8 编码检查
-pnpm type-check
-pnpm build-only
-```
+在 PR 中写明用户可见变化、测试结果和未覆盖的边界。提交请勿包含构建产物、数据库、凭据或真实用户数据。提交贡献即同意按本仓库 MIT 许可证提供相应代码。
 
-## 代码规范
-
-- 使用 Vue 3 SFC 与 `<script setup lang="ts">`。
-- 统一 2 空格缩进，遵循 `.editorconfig`。
-- 组件文件使用 PascalCase（如 `TopNavi.vue`）。
-- composables 使用 `useXxx.ts` 命名（如 `useContestDetail.ts`）。
-- 使用 `@/` 作为 `src` 下模块导入别名。
-- 请勿手动编辑自动生成文件：`auto-imports.d.ts`、`components.d.ts`。
-
-## Commit 规范
-
-- 建议使用 Conventional Commits：
-  - `feat:` 新功能
-  - `fix:` 修复
-  - `refactor:` 重构
-  - `chore:` 工程维护
-- 单次提交尽量聚焦一个主题，便于审阅与回滚。
-
-## Pull Request 要求
-
-提交 PR 时请包含：
-
-1. 变更说明（做了什么、为什么做）。
-2. 关联 Issue（如有）。
-3. UI 改动截图或录屏（如有界面变化）。
-4. 已执行的本地检查结果（`lint:all` / `type-check` / `build-only`）。
-
-## 行为准则
-
-- 尊重每位贡献者，保持友好、建设性的沟通。
-- 对评审意见有疑问时，请在 PR 中直接讨论并给出依据。
+普通分支推送和 PR 不会发布。只有维护者明确决定发版并推送 `vX.Y.Z` 标签后，CI 才会将已验证的压缩包、SHA-256 清单和自动生成的说明上传至 GitHub Release。`vX.Y.Z-rc.1` 等预览标签生成预发布版本。前后端分别构建，发布时应使用同一版本号。

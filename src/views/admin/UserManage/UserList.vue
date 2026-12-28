@@ -2,31 +2,37 @@
   <div class="user-list-page">
     <n-card :bordered="false" title="用户管理">
       <template #header-extra>
-        <n-space>
-          <n-button type="primary" @click="openAddUserModal">
+        <n-space :size="8">
+          <n-button size="small" type="primary" @click="openAddUserModal">
             <template #icon><n-icon><PersonAddOutline /></n-icon></template>
             添加
           </n-button>
-          <n-button type="info" @click="showImportModal = true">
+          <n-button size="small" type="info" secondary @click="showImportModal = true">
             <template #icon><n-icon><CloudUploadOutline /></n-icon></template>
             导入
           </n-button>
-          <n-button 
-            type="success" 
+          <n-button
+            size="small"
+            type="success"
+            secondary
             :disabled="selectedUserIds.length === 0"
             @click="handleBatchEnable"
           >
             批量激活
           </n-button>
-          <n-button 
-            type="warning" 
+          <n-button
+            size="small"
+            type="warning"
+            secondary
             :disabled="selectedUserIds.length === 0"
             @click="handleBatchDisable"
           >
             批量禁用
           </n-button>
-          <n-button 
-            type="error" 
+          <n-button
+            size="small"
+            type="error"
+            secondary
             :disabled="selectedUserIds.length === 0"
             @click="handleBatchDelete"
           >
@@ -36,86 +42,137 @@
       </template>
 
       <!-- 筛选区 -->
-      <n-space vertical :size="16" style="margin-bottom: 16px">
-        <n-space :size="12" align="center">
+      <n-space vertical :size="10" style="margin-bottom: 14px">
+        <n-space :size="8" align="center" wrap>
           <n-input
             v-model:value="filters.keyword"
+            size="small"
             placeholder="用户名 / UID"
             clearable
-            style="width: 200px"
+            style="width: 180px"
           />
           <n-input
             v-model:value="filters.email"
+            size="small"
             placeholder="邮箱"
             clearable
-            style="width: 200px"
+            style="width: 180px"
           />
           <n-select
             v-model:value="filters.role"
+            size="small"
             placeholder="角色"
             clearable
             :options="roleOptions"
-            style="width: 150px"
+            style="width: 124px"
+          />
+          <n-select
+            v-model:value="filters.accountType"
+            size="small"
+            placeholder="账号类型"
+            clearable
+            :options="accountTypeOptions"
+            style="width: 118px"
+          />
+          <n-select
+            v-if="batchOptions.length"
+            v-model:value="filters.contestBatch"
+            size="small"
+            placeholder="生成批次"
+            clearable
+            filterable
+            :consistent-menu-width="false"
+            :options="batchOptions"
+            style="width: 170px"
           />
           <n-select
             v-model:value="filters.status"
+            size="small"
             placeholder="状态"
             clearable
             :options="statusOptions"
-            style="width: 120px"
+            style="width: 108px"
           />
-          <n-date-picker
-            v-model:value="filters.registerTimeRange"
-            type="daterange"
-            clearable
-            placeholder="注册时间范围"
-            style="width: 280px"
-          />
-          <n-button @click="resetFilters">重置</n-button>
         </n-space>
 
-        <n-space :size="12" align="center">
+        <n-space :size="8" align="center" wrap>
           <n-select
             v-model:value="filters.college"
+            size="small"
             placeholder="学院"
             clearable
             filterable
+            :consistent-menu-width="false"
             :options="collegeOptions"
-            style="width: 200px"
+            style="width: 180px"
             @update:value="handleCollegeChange"
           />
           <n-select
             v-model:value="filters.grade"
+            size="small"
             placeholder="年级"
             clearable
             filterable
-            :options="gradeOptions"
+            :options="filterGradeOptions"
             :disabled="!filters.college"
-            style="width: 120px"
+            style="width: 110px"
             @update:value="handleGradeChange"
           />
           <n-select
             v-model:value="filters.class"
+            size="small"
             placeholder="班级"
             clearable
             filterable
-            :options="classOptions"
+            :consistent-menu-width="false"
+            :options="filterClassOptions"
             :disabled="!filters.grade"
-            style="width: 150px"
+            style="width: 148px"
           />
+          <n-date-picker
+            v-model:value="filters.registerTimeRange"
+            size="small"
+            type="daterange"
+            clearable
+            placeholder="注册时间范围"
+            style="width: 260px"
+          />
+          <n-button size="small" secondary @click="resetFilters">重置</n-button>
         </n-space>
       </n-space>
 
+      <n-alert v-if="error" type="error" style="margin-bottom: 12px">
+        {{ error }}
+        <n-button text @click="refresh">重试</n-button>
+      </n-alert>
+
       <!-- 用户列表 -->
-      <n-data-table
-        :columns="columns"
-        :data="filteredUserList"
-        :loading="loading"
-        :pagination="pagination"
-        :row-key="(row: UserItem) => row.uid"
-        v-model:checked-row-keys="selectedUserIds"
-        :scroll-x="1500"
-      />
+      <div class="oj-paginated-shell">
+        <div
+          class="oj-paginated-body"
+          :style="tableMinHeight ? { minHeight: `${tableMinHeight}px` } : undefined"
+        >
+          <n-data-table
+            size="small"
+            :columns="columns"
+            :data="paginatedUserList"
+            :loading="loading"
+            :row-key="(row: UserItem) => row.uid"
+            v-model:checked-row-keys="selectedUserIds"
+            :scroll-x="1400"
+          />
+        </div>
+
+        <AdminPagination
+          :page="currentPage"
+          :page-size="pageSize"
+          :total="totalCount"
+          :page-sizes="[10, 15, 20, 50]"
+          unit="位用户"
+          @update:page="currentPage = $event"
+          @update:page-size="handlePageSizeChange"
+        />
+      </div>
     </n-card>
 
     <!-- 编辑用户模态框 -->
@@ -124,14 +181,17 @@
       preset="card"
       title="编辑用户"
       :mask-closable="false"
-      style="width: auto; min-width: 600px; max-width: 90vw"
+      style="width: min(560px, 92vw)"
     >
       <n-form label-placement="left" :label-width="80" :disabled="submitting">
         <n-form-item label="UID" required>
-          <n-input v-model:value="editForm.uid" placeholder="请输入UID" />
+          <n-input v-model:value="editForm.uid" disabled placeholder="请输入UID" />
         </n-form-item>
         <n-form-item label="用户名" required>
-          <n-input v-model:value="editForm.username" placeholder="请输入用户名" />
+          <n-input v-model:value="editForm.username" placeholder="请输入用户名" disabled />
+        </n-form-item>
+        <n-form-item label="姓名">
+          <n-input v-model:value="editForm.name" placeholder="请输入姓名" />
         </n-form-item>
         <n-form-item label="邮箱" required>
           <n-input v-model:value="editForm.email" placeholder="请输入邮箱" />
@@ -141,7 +201,7 @@
         </n-form-item>
         <n-form-item label="学院">
           <n-select 
-            v-model:value="editForm.college" 
+            v-model:value="editForm.college"
             :options="collegeOptions"
             filterable
             clearable
@@ -150,7 +210,7 @@
         </n-form-item>
         <n-form-item label="年级">
           <n-select 
-            v-model:value="editForm.grade" 
+            v-model:value="editForm.grade"
             :options="gradeOptions"
             filterable
             clearable
@@ -160,7 +220,7 @@
         </n-form-item>
         <n-form-item label="班级">
           <n-select 
-            v-model:value="editForm.class" 
+            v-model:value="editForm.class"
             :options="classOptions"
             filterable
             clearable
@@ -184,21 +244,22 @@
       preset="card"
       title="添加用户"
       :mask-closable="false"
-      style="width: auto; min-width: 600px; max-width: 90vw"
+      style="width: min(560px, 92vw)"
     >
       <n-form label-placement="left" :label-width="80" :disabled="submitting">
-        <n-form-item label="UID" required>
-          <n-input v-model:value="addUserForm.uid" placeholder="请输入UID" />
+        <n-form-item label="登录账号" required>
+          <n-input v-model:value="addUserForm.uid" placeholder="请输入登录账号或学号" />
         </n-form-item>
-        <n-form-item label="用户名" required>
-          <n-input v-model:value="addUserForm.username" placeholder="请输入用户名" />
+        <n-form-item label="姓名" required>
+          <n-input v-model:value="addUserForm.username" placeholder="请输入姓名" />
         </n-form-item>
         <n-form-item label="邮箱" required>
           <n-input v-model:value="addUserForm.email" placeholder="请输入邮箱" />
         </n-form-item>
+        <n-form-item label="初始密码"><n-input type="password" autocomplete="new-password" v-model:value="addUserForm.password" placeholder="至少 8 位" /></n-form-item>
         <n-form-item label="学院">
           <n-select 
-            v-model:value="addUserForm.college" 
+            v-model:value="addUserForm.college"
             :options="collegeOptions"
             filterable
             clearable
@@ -207,7 +268,7 @@
         </n-form-item>
         <n-form-item label="年级">
           <n-select 
-            v-model:value="addUserForm.grade" 
+            v-model:value="addUserForm.grade"
             :options="gradeOptions"
             filterable
             clearable
@@ -217,7 +278,7 @@
         </n-form-item>
         <n-form-item label="班级">
           <n-select 
-            v-model:value="addUserForm.class" 
+            v-model:value="addUserForm.class"
             :options="classOptions"
             filterable
             clearable
@@ -244,7 +305,7 @@
       preset="card"
       title="修改密码"
       :mask-closable="false"
-      style="width: auto; min-width: 400px; max-width: 90vw"
+      style="width: min(440px, 92vw)"
     >
       <n-form label-placement="left" :label-width="80" :disabled="submitting">
         <n-form-item label="用户">
@@ -255,7 +316,7 @@
             v-model:value="passwordForm.newPassword"
             type="password"
             show-password-on="click"
-            placeholder="请输入新密码（至少6位）"
+            placeholder="请输入新密码（至少8位）"
           />
         </n-form-item>
       </n-form>
@@ -275,7 +336,7 @@
       preset="card"
       title="转移源码"
       :mask-closable="false"
-      style="width: auto; min-width: 500px; max-width: 90vw"
+      style="width: min(500px, 92vw)"
     >
       <n-form label-placement="left" :label-width="120" :disabled="submitting">
         <n-form-item label="当前用户">
@@ -290,8 +351,8 @@
           />
         </n-form-item>
         <n-form-item label="删除原用户源码">
-          <n-checkbox v-model:checked="transferForm.deleteOriginal">
-            转移后删除原用户的源码
+          <n-checkbox disabled v-model:checked="transferForm.deleteOriginal">
+            仅转移记录归属，保留源码
           </n-checkbox>
         </n-form-item>
       </n-form>
@@ -310,7 +371,7 @@
       v-model:show="showAchievementModal"
       preset="card"
       title="成就管理"
-      style="width: auto; min-width: 600px; max-width: 90vw" 
+      style="width: min(560px, 92vw)" 
       :mask-closable="false"
     >
       <n-space vertical :size="16">
@@ -328,15 +389,16 @@
                   size="small"
                   type="error"
                   secondary
-                  @click="handleDeleteAchievement(ach.id)"
+                  :disabled="submitting"
+                  @click="handleDeleteAchievement(ach)"
                 >
-                  删除
+                  撤销
                 </n-button>
               </template>
               <n-space vertical :size="4">
-                <n-text strong>{{ ach.content }}</n-text>
+                <n-text strong>{{ ach.title }}</n-text>
                 <n-text depth="3" style="font-size: 12px">
-                  {{ formatFullTime(ach.date) }}
+                  {{ formatFullTime(ach.awarded * 1000).split(' ')[0] }}
                 </n-text>
               </n-space>
             </n-list-item>
@@ -363,7 +425,7 @@
             />
           </n-form-item>
           <n-form-item :show-label="false">
-            <n-button type="primary" @click="handleAddAchievement">
+            <n-button type="primary" :loading="submitting" @click="handleAddAchievement">
               添加成就
             </n-button>
           </n-form-item>
@@ -382,7 +444,7 @@
       preset="card"
       title="指定登录 IP"
       :mask-closable="false"
-      style="width: auto; min-width: 500px; max-width: 90vw"
+      style="width: min(500px, 92vw)"
     >
       <n-form label-placement="left" :label-width="100" :disabled="submitting">
         <n-form-item label="用户">
@@ -395,12 +457,12 @@
           <n-input
             v-model:value="ipForm.ipWhitelist"
             type="textarea"
-            placeholder="每行一个 IP 地址或 CIDR 表示法&#10;例如：&#10;192.168.1.100&#10;10.0.0.0/24"
+            placeholder="每行一个规则，例如：&#10;192.168.1.100&#10;10.0.0.0/24&#10;192.168.10.1-192.168.10.120"
             :rows="6"
           />
         </n-form-item>
         <n-alert type="info" v-if="ipForm.ipRestricted" style="margin-top: 8px">
-          支持单个 IP 地址或 CIDR 表示法（如 192.168.1.0/24）
+          支持单个 IP（IPv4/IPv6）、CIDR 网段（如 192.168.1.0/24）或 IPv4 连续区间（如 192.168.10.1-192.168.10.120）
         </n-alert>
       </n-form>
       <template #footer>
@@ -419,7 +481,7 @@
       preset="card"
       title="导入用户"
       :mask-closable="false"
-      style="width: auto; min-width: 600px; max-width: 90vw"
+      style="width: min(560px, 92vw)"
     >
       <n-space vertical :size="16">
         <n-alert type="info">
@@ -428,7 +490,7 @@
 
         <n-upload
           :max="1"
-          accept=".xlsx,.xls"
+          accept=".xlsx"
           :default-upload="false"
           @change="handleFileChange"
         >
@@ -455,8 +517,18 @@
 </template>
 
 <script setup lang="ts">
-import { h, computed, onMounted } from 'vue';
-import { NButton, NSpace, NTag, NDropdown, NIcon, type DataTableColumns, type UploadFileInfo } from 'naive-ui';
+import { h, computed, onMounted, ref, watch } from 'vue'
+import {
+  NButton,
+  NSpace,
+  NTag,
+  NDropdown,
+  NIcon,
+  type DataTableColumns,
+  type UploadFileInfo,
+} from 'naive-ui'
+import AdminPagination from '@/components/admin/AdminPagination.vue'
+import { calcTableMinHeight, getRoleLabel, getRoleTagType } from '@/utils/adminUi'
 import {
   PersonAddOutline,
   CloudUploadOutline,
@@ -467,15 +539,18 @@ import {
   LockClosedOutline,
   TrashOutline,
   EllipsisHorizontalOutline,
-  DownloadOutline
-} from '@vicons/ionicons5';
-import { useUserManage, type UserItem } from '@/composables/admin/useUserManage';
-import { UserRole } from '@/stores/userStore';
+  DownloadOutline,
+} from '@vicons/ionicons5'
+import { useUserManage, type UserItem } from '@/composables/admin/useUserManage'
+import { UserRole } from '@/stores/userStore'
 
 const {
   loading,
+  error,
+  refresh,
   submitting,
   filteredUserList,
+  batchOptions,
   selectedUserIds,
   filters,
   showEditModal,
@@ -496,6 +571,8 @@ const {
   collegeOptions,
   gradeOptions,
   classOptions,
+  filterGradeOptions,
+  filterClassOptions,
   fetchColleges,
   fetchGradesByCollege,
   fetchClassesByCollegeAndGrade,
@@ -514,179 +591,225 @@ const {
   handleBatchDisable,
   handleBatchEnable,
   handleBatchDelete,
+  handleKickSessions,
   openAddUserModal,
   handleAddUser,
   handleImport,
   handleDownloadTemplate,
   resetFilters,
-  formatFullTime
-} = useUserManage();
+  formatFullTime,
+} = useUserManage()
 
-const pagination = { pageSize: 15 };
+const currentPage = ref(1)
+const pageSize = ref(15)
+const totalCount = computed(() => filteredUserList.value.length)
+const paginatedUserList = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredUserList.value.slice(start, start + pageSize.value)
+})
+const tableMinHeight = computed(() => calcTableMinHeight(totalCount.value, pageSize.value))
+const handlePageSizeChange = (size: number) => {
+  pageSize.value = size
+  currentPage.value = 1
+}
+watch(
+  () => [
+    filters.keyword,
+    filters.email,
+    filters.role,
+    filters.accountType,
+    filters.contestBatch,
+    filters.status,
+    filters.registerTimeRange,
+    filters.college,
+    filters.grade,
+    filters.class,
+  ],
+  () => {
+    currentPage.value = 1
+  },
+)
+watch(totalCount, (total) => {
+  const lastPage = Math.max(1, Math.ceil(total / pageSize.value))
+  if (currentPage.value > lastPage) currentPage.value = lastPage
+})
 
 const roleOptions = [
   { label: '学生', value: UserRole.STUDENT },
   { label: '助教', value: UserRole.TA },
   { label: '教师', value: UserRole.TEACHER },
   { label: '管理员', value: UserRole.ADMIN },
-  { label: '超级管理员', value: UserRole.ROOT }
-];
+  { label: '超级管理员', value: UserRole.ROOT },
+]
 
 const statusOptions = [
   { label: '正常', value: 'normal' },
-  { label: '禁用', value: 'disabled' }
-];
+  { label: '禁用', value: 'disabled' },
+]
+
+const accountTypeOptions = [
+  { label: '个人账号', value: 'personal' },
+  { label: '个人比赛', value: 'contest_personal' },
+  { label: '团队比赛', value: 'contest_team' },
+]
 
 const targetUserOptions = computed(() => {
   return userList.value
-    .filter(u => u.uid !== transferForm.sourceUid)
-    .map(u => ({
+    .filter((u) => u.uid !== transferForm.sourceUid)
+    .map((u) => ({
       label: `${u.username} (${u.uid})`,
-      value: u.uid
-    }));
-});
-
-const getRoleLabel = (role: UserRole) => {
-  const map: Record<UserRole, string> = {
-    [UserRole.GUEST]: '游客',
-    [UserRole.STUDENT]: '学生',
-    [UserRole.TA]: '助教',
-    [UserRole.TEACHER]: '教师',
-    [UserRole.ADMIN]: '管理员',
-    [UserRole.ROOT]: '超管'
-  };
-  return map[role] || role;
-};
-
-const getRoleType = (role: UserRole) => {
-  if (role === UserRole.ROOT) return 'error';
-  if (role === UserRole.ADMIN) return 'warning';
-  if (role === UserRole.TEACHER) return 'info';
-  if (role === UserRole.TA) return 'success';
-  return 'default';
-};
+      value: u.uid,
+    }))
+})
 
 // 筛选区学院变化
-const handleCollegeChange = async (value: string) => {
-  filters.grade = '';
-  filters.class = '';
-  if (value) {
-    await fetchGradesByCollege(value);
-  } else {
-    gradeOptions.value = [];
-    classOptions.value = [];
-  }
-};
+const handleCollegeChange = () => {
+  filters.grade = ''
+  filters.class = ''
+}
 
 // 筛选区年级变化
-const handleGradeChange = async (value: string) => {
-  filters.class = '';
-  if (value && filters.college) {
-    await fetchClassesByCollegeAndGrade(filters.college, value);
-  } else {
-    classOptions.value = [];
-  }
-};
+const handleGradeChange = () => {
+  filters.class = ''
+}
 
 // 编辑表单学院变化
 const handleEditCollegeChange = async (value: string) => {
-  editForm.grade = '';
-  editForm.class = '';
+  editForm.grade = ''
+  editForm.class = ''
   if (value) {
-    await fetchGradesByCollege(value);
+    await fetchGradesByCollege(value)
   } else {
-    gradeOptions.value = [];
-    classOptions.value = [];
+    gradeOptions.value = []
+    classOptions.value = []
   }
-};
+}
 
 // 编辑表单年级变化
 const handleEditGradeChange = async (value: string) => {
-  editForm.class = '';
+  editForm.class = ''
   if (value && editForm.college) {
-    await fetchClassesByCollegeAndGrade(editForm.college, value);
+    await fetchClassesByCollegeAndGrade(editForm.college, value)
   } else {
-    classOptions.value = [];
+    classOptions.value = []
   }
-};
+}
 
 // 添加表单学院变化
 const handleAddCollegeChange = async (value: string) => {
-  addUserForm.grade = '';
-  addUserForm.class = '';
+  addUserForm.grade = ''
+  addUserForm.class = ''
   if (value) {
-    await fetchGradesByCollege(value);
+    await fetchGradesByCollege(value)
   } else {
-    gradeOptions.value = [];
-    classOptions.value = [];
+    gradeOptions.value = []
+    classOptions.value = []
   }
-};
+}
 
 // 添加表单年级变化
 const handleAddGradeChange = async (value: string) => {
-  addUserForm.class = '';
+  addUserForm.class = ''
   if (value && addUserForm.college) {
-    await fetchClassesByCollegeAndGrade(addUserForm.college, value);
+    await fetchClassesByCollegeAndGrade(addUserForm.college, value)
   } else {
-    classOptions.value = [];
+    classOptions.value = []
   }
-};
+}
 
 // 文件上传变化
 const handleFileChange = (options: { fileList: UploadFileInfo[] }) => {
-  const firstFile = options.fileList[0];
+  const firstFile = options.fileList[0]
   if (firstFile?.file) {
-    importForm.file = firstFile.file as File;
+    importForm.file = firstFile.file as File
   } else {
-    importForm.file = null;
+    importForm.file = null
   }
-};
+}
 
 // 初始化加载学院列表
 onMounted(() => {
-  fetchColleges();
-});
+  fetchColleges()
+})
 
 const columns: DataTableColumns<UserItem> = [
   {
-    type: 'selection'
+    type: 'selection',
   },
   {
     title: 'UID',
     key: 'uid',
-    width: 140,
-    ellipsis: { tooltip: true }
+    width: 72,
+    render: (row) =>
+      h(
+        'a',
+        {
+          href: `/user/${row.uid}`,
+          target: '_blank',
+          class: 'oj-link oj-mono oj-tabular',
+        },
+        row.uid,
+      ),
   },
   {
     title: '用户名',
     key: 'username',
-    width: 140,
+    width: 142,
     ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'font-weight: 500' }, row.username)
+    render: (row) => h('span', { class: 'oj-mono', style: 'font-weight: 500' }, row.username),
+  },
+  {
+    title: '显示名称',
+    key: 'name',
+    width: 128,
+    ellipsis: { tooltip: true },
+    render: (row) => row.name || '-',
   },
   {
     title: '邮箱',
     key: 'email',
-    width: 200,
-    ellipsis: { tooltip: true }
+    width: 168,
+    ellipsis: { tooltip: true },
   },
   {
     title: '班级',
     key: 'class',
-    width: 120,
+    width: 100,
     ellipsis: { tooltip: true },
-    render: (row) => row.class || '-'
+    render: (row) => row.class || '-',
   },
   {
     title: '角色',
     key: 'role',
-    width: 100,
+    width: 80,
+    align: 'center',
     render: (row) =>
-      h(
+      h(NTag, { size: 'small', type: getRoleTagType(row.role), bordered: false }, () =>
+        getRoleLabel(row.role),
+      ),
+  },
+  {
+    title: '账号类型',
+    key: 'accountType',
+    width: 136,
+    render: (row) => {
+      if (row.contestId && row.contestId > 0) {
+        return h(
+          NTag,
+          { size: 'small', type: row.accountType === 'team' ? 'info' : 'warning', bordered: false },
+          () => `${row.accountType === 'team' ? '团队比赛' : '个人比赛'} #${row.contestId}`,
+        )
+      }
+      return h(
         NTag,
-        { size: 'small', type: getRoleType(row.role), bordered: false },
-        () => getRoleLabel(row.role)
+        {
+          size: 'small',
+          type: row.accountType === 'team' ? 'info' : 'default',
+          bordered: false,
+        },
+        () => (row.accountType === 'team' ? '团队比赛' : '个人账号'),
       )
+    },
   },
   {
     title: '状态',
@@ -698,28 +821,28 @@ const columns: DataTableColumns<UserItem> = [
         {
           size: 'small',
           type: row.status === 'normal' ? 'success' : 'error',
-          bordered: false
+          bordered: false,
         },
-        () => (row.status === 'normal' ? '正常' : '禁用')
-      )
+        () => (row.status === 'normal' ? '正常' : '禁用'),
+      ),
   },
   {
     title: '成就数',
     key: 'achievementCount',
     width: 80,
-    align: 'center'
+    align: 'center',
   },
   {
     title: '最近登录',
     key: 'lastLogin',
     width: 160,
-    render: (row) => (row.lastLogin ? formatFullTime(row.lastLogin) : '-')
+    render: (row) => (row.lastLogin ? formatFullTime(row.lastLogin) : '-'),
   },
   {
     title: '注册时间',
     key: 'registerTime',
     width: 160,
-    render: (row) => formatFullTime(row.registerTime)
+    render: (row) => formatFullTime(row.registerTime),
   },
   {
     title: '操作',
@@ -731,82 +854,92 @@ const columns: DataTableColumns<UserItem> = [
         {
           label: '转移源码',
           key: 'transfer',
-          icon: () => h(NIcon, { size: 16 }, () => h(SwapHorizontalOutline))
+          icon: () => h(NIcon, { size: 16 }, () => h(SwapHorizontalOutline)),
         },
         {
           label: '添加成就',
           key: 'achievement',
-          icon: () => h(NIcon, { size: 16 }, () => h(TrophyOutline))
+          icon: () => h(NIcon, { size: 16 }, () => h(TrophyOutline)),
         },
         {
           label: '指定登录 IP',
           key: 'ip',
-          icon: () => h(NIcon, { size: 16 }, () => h(LockClosedOutline))
-        }
-      ];
+          icon: () => h(NIcon, { size: 16 }, () => h(LockClosedOutline)),
+        },
+        {
+          label: '强制下线',
+          key: 'kick',
+          icon: () => h(NIcon, { size: 16 }, () => h(KeyOutline)),
+        },
+      ]
 
-      return h(NSpace, { size: 'small' }, {
-        default: () => [
-          h(
-            NButton,
-            {
-              size: 'tiny',
-              secondary: true,
-              type: 'primary',
-              onClick: () => openEditModal(row)
-            },
-            { icon: () => h(CreateOutline), default: () => '编辑' }
-          ),
-          h(
-            NButton,
-            {
-              size: 'tiny',
-              secondary: true,
-              type: 'info',
-              onClick: () => openPasswordModal(row)
-            },
-            { icon: () => h(KeyOutline), default: () => '密码' }
-          ),
-          h(
-            NButton,
-            {
-              size: 'tiny',
-              secondary: true,
-              type: 'error',
-              onClick: () => handleDelete(row)
-            },
-            { icon: () => h(TrashOutline), default: () => '删除' }
-          ),
-          h(
-            NDropdown,
-            {
-              options: moreOptions,
-              onSelect: (key: string) => {
-                if (key === 'transfer') openTransferModal(row);
-                else if (key === 'achievement') openAchievementModal(row);
-                else if (key === 'ip') openIpModal(row);
-              }
-            },
-            {
-              default: () =>
-                h(
-                  NButton,
-                  { size: 'tiny', secondary: true },
-                  { icon: () => h(EllipsisHorizontalOutline), default: () => '更多' }
-                )
-            }
-          )
-        ]
-      });
-    }
-  }
-];
+      return h(
+        NSpace,
+        { size: 'small' },
+        {
+          default: () => [
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                secondary: true,
+                type: 'primary',
+                onClick: () => openEditModal(row),
+              },
+              { icon: () => h(CreateOutline), default: () => '编辑' },
+            ),
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                secondary: true,
+                type: 'info',
+                onClick: () => openPasswordModal(row),
+              },
+              { icon: () => h(KeyOutline), default: () => '密码' },
+            ),
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                secondary: true,
+                type: 'error',
+                onClick: () => handleDelete(row),
+              },
+              { icon: () => h(TrashOutline), default: () => '删除' },
+            ),
+            h(
+              NDropdown,
+              {
+                options: moreOptions,
+                onSelect: (key: string) => {
+                  if (key === 'transfer') openTransferModal(row)
+                  else if (key === 'achievement') openAchievementModal(row)
+                  else if (key === 'ip') openIpModal(row)
+                  else if (key === 'kick') handleKickSessions(row)
+                },
+              },
+              {
+                default: () =>
+                  h(
+                    NButton,
+                    { size: 'tiny', secondary: true },
+                    { icon: () => h(EllipsisHorizontalOutline), default: () => '更多' },
+                  ),
+              },
+            ),
+          ],
+        },
+      )
+    },
+  },
+]
 </script>
 
 <style scoped lang="less">
 .user-list-page {
-  :deep(.n-data-table) {
-    font-size: 13px;
+  :deep(.n-data-table-td) {
+    font-variant-numeric: tabular-nums;
   }
 }
 </style>

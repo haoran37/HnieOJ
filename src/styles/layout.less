@@ -1,9 +1,325 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--oj-font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: var(--oj-font-sans);
+  color: var(--oj-text-primary);
+  background: var(--oj-bg-page);
+  transition: background-color 0.22s ease, color 0.22s ease;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+code,
+pre,
+kbd,
+samp,
+.oj-mono {
+  font-family: var(--oj-font-mono);
+}
+
+.oj-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 .page-shell {
   width: 100%;
 }
 
-.flat-card {
+/* Global pagination stability: keep list area at a stable height so pager controls never jump */
+.oj-paginated-shell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.oj-paginated-body {
+  flex: 1 0 auto;
+}
+
+.oj-pagination-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding-top: 14px;
+  flex-shrink: 0;
+}
+
+.flat-card,
+.oj-surface-card {
   background: var(--oj-bg-card);
+  border: 1px solid var(--oj-border-color);
   border-radius: var(--oj-radius-md);
-  box-shadow: var(--oj-shadow-sm);
+  box-shadow: var(--oj-shadow-xs);
+}
+
+.oj-page-banner {
+  background: var(--oj-bg-card);
+  border: 1px solid var(--oj-border-color);
+  border-left: 5px solid var(--oj-color-primary);
+  border-radius: var(--oj-radius-sm);
+  padding: 20px 24px;
+  box-shadow: var(--oj-shadow-xs);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.oj-page-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--oj-text-primary);
+}
+
+.oj-page-subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--oj-text-secondary);
+}
+
+.oj-section-heading {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--oj-text-primary);
+  margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  &::before {
+    content: '';
+    width: 4px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--oj-color-primary);
+    flex-shrink: 0;
+  }
+}
+
+.oj-link {
+  color: var(--oj-color-primary);
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.18s ease, opacity 0.18s ease;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--oj-color-primary-hover);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* Refine Naive UI Cards globally so card borders match our hairline system */
+.n-card {
+  border: 1px solid var(--oj-border-color);
+  box-shadow: var(--oj-shadow-xs);
+}
+
+.n-modal .n-card,
+.n-drawer .n-card {
+  border-color: var(--oj-border-color);
+}
+
+/* Fix Naive UI radio-button-group vertical splitor disappearing behind state-border */
+.n-radio-group.n-radio-group--button-group {
+  display: inline-flex;
+  align-items: stretch;
+
+  .n-radio-group__splitor {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 1px;
+    width: 1px;
+    min-width: 1px;
+    height: auto;
+    align-self: stretch;
+    background: var(--n-button-border-color);
+
+    &.n-radio-group__splitor--checked {
+      z-index: 3;
+      background: var(--n-button-border-color-active);
+    }
+  }
+}
+
+/* Markdown Preview & Editor Typography + Dark Mode Support */
+.github-markdown-body {
+  font-family: var(--oj-font-sans) !important;
+  font-size: 15.5px !important;
+  line-height: 1.78 !important;
+  color: var(--oj-text-primary) !important;
+  background: transparent !important;
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    color: var(--oj-text-primary);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    border-bottom-color: var(--oj-border-color);
+  }
+
+  p,
+  li {
+    color: var(--oj-text-primary);
+  }
+
+  a {
+    color: var(--oj-color-primary);
+  }
+
+  blockquote {
+    color: var(--oj-text-secondary);
+    border-left-color: var(--oj-color-primary-border);
+    background: var(--oj-bg-muted);
+    padding: 8px 14px;
+    border-radius: 0 var(--oj-radius-xs) var(--oj-radius-xs) 0;
+  }
+
+  code {
+    font-family: var(--oj-font-mono);
+    font-size: 0.88em;
+    background: var(--oj-bg-muted);
+    color: var(--oj-text-primary);
+    border-radius: 5px;
+    padding: 0.15em 0.4em;
+  }
+
+  pre {
+    background: var(--oj-bg-code) !important;
+    border: 1px solid var(--oj-border-color);
+    border-radius: var(--oj-radius-sm);
+
+    code {
+      background: transparent;
+      padding: 0;
+    }
+  }
+
+  table {
+    border-collapse: collapse;
+
+    th,
+    td {
+      border-color: var(--oj-border-color);
+      background: transparent;
+    }
+
+    tr:nth-child(2n) {
+      background: var(--oj-bg-muted);
+    }
+  }
+
+  hr {
+    background-color: var(--oj-border-color);
+  }
+}
+
+html[data-theme='dark'] {
+  .v-md-editor {
+    background-color: var(--oj-bg-card);
+    color: var(--oj-text-primary);
+    box-shadow: none;
+    border: 1px solid var(--oj-border-color);
+  }
+
+  .v-md-editor__toolbar,
+  .v-md-editor__left-area-title {
+    background-color: var(--oj-bg-muted);
+    border-color: var(--oj-border-color);
+    color: var(--oj-text-primary);
+  }
+
+  .v-md-editor__toolbar-item {
+    color: var(--oj-text-secondary);
+
+    &:hover,
+    &--active {
+      background-color: var(--oj-bg-hover);
+      color: var(--oj-text-primary);
+    }
+  }
+
+  .v-md-editor__editor-wrapper,
+  .v-md-editor__preview-wrapper {
+    border-color: var(--oj-border-color);
+  }
+
+  .v-md-textarea-editor textarea {
+    background-color: var(--oj-bg-card);
+    color: var(--oj-text-primary);
+    caret-color: var(--oj-color-primary);
+  }
+
+  .cm-editor {
+    background-color: var(--oj-bg-code);
+    color: var(--oj-text-primary);
+
+    .cm-gutters {
+      background-color: var(--oj-bg-muted);
+      color: var(--oj-text-tertiary);
+      border-right-color: var(--oj-border-color);
+    }
+
+    .cm-activeLine {
+      background-color: rgba(255, 255, 255, 0.04);
+    }
+
+    .cm-activeLineGutter {
+      background-color: rgba(255, 255, 255, 0.06);
+    }
+
+    .cm-cursor {
+      border-left-color: var(--oj-color-primary);
+    }
+
+    .cm-selectionBackground,
+    &.cm-focused .cm-selectionBackground {
+      background-color: rgba(91, 132, 255, 0.28);
+    }
+  }
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+
+  &:hover {
+    background: rgba(148, 163, 184, 0.55);
+  }
 }

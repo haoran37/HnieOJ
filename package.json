@@ -1,6 +1,6 @@
 {
   "name": "hnieoj",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -37,7 +37,7 @@
     "vue": "^3.5.43",
     "vue-codemirror": "^6.1.1",
     "vue-echarts": "^8.3.0",
-    "vue-i18n": "^11.4.12",
+    "vue-i18n": "^11.7.2",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
@@ -54,12 +54,19 @@
     "less-loader": "^12.3.0",
     "naive-ui": "^2.45.3",
     "npm-run-all2": "^9.0.3",
+    "playwright-core": "1.66.1",
     "typescript": "~5.9.3",
     "unplugin-auto-import": "^21.1.0",
     "unplugin-vue-components": "^32.1.0",
     "vfonts": "^0.0.3",
-    "vite": "^7.3.5",
+    "vite": "^7.3.8",
     "vite-plugin-vue-devtools": "^8.2.1",
     "vue-tsc": "^3.3.11"
+  },
+  "packageManager": "pnpm@10.28.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

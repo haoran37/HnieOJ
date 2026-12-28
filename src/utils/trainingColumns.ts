@@ -1,85 +1,136 @@
-import { h } from 'vue';
-import { NProgress, NRate, NTooltip } from 'naive-ui';
-import type { TrainingSheet } from '@/composables/oj/useTrainingList';
+import { h } from 'vue'
+import type { DataTableColumns } from 'naive-ui'
+import { NProgress, NRate, NTooltip } from 'naive-ui'
+import type { TrainingSheet } from '@/composables/oj/useTrainingList'
 
-export const createTrainingColumns = (onTitleClick: (id: string) => void) => [
+export const createTrainingColumns = (
+  onTitleClick: (id: string) => void,
+): DataTableColumns<TrainingSheet> => [
   {
     title: '编号',
     key: 'id',
     width: 80,
-    align: 'center' as const,
-    render: (row: TrainingSheet) => row.id
+    align: 'center',
+    render: (row: TrainingSheet) =>
+      h('span', { class: 'oj-mono oj-tabular', style: { color: 'var(--oj-text-secondary)' } }, row.id),
   },
   {
     title: '名称',
     key: 'title',
+    minWidth: 220,
+    ellipsis: { tooltip: true },
     render(row: TrainingSheet) {
       return h(
         'a',
         {
-          style: { textDecoration: 'none', color: '#2080f0', fontWeight: 'bold', cursor: 'pointer' },
+          href: `/training/${row.id}`,
+          class: 'oj-link',
+          style: { fontWeight: 600 },
           onClick: (e: MouseEvent) => {
-            e.preventDefault();
-            onTitleClick(row.id);
-          }
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+            e.preventDefault()
+            onTitleClick(row.id)
+          },
         },
-        row.title
-      );
-    }
+        row.title,
+      )
+    },
   },
   {
     title: '完成度',
     key: 'completion',
-    width: 200,
+    width: 170,
     render(row: TrainingSheet) {
+      const pct = Math.max(0, Math.min(100, Math.round(row.completion)))
       return h(
         NTooltip,
         { trigger: 'hover' },
         {
-          trigger: () => h(NProgress, {
-            type: 'line',
-            percentage: row.completion,
-            indicatorPlacement: 'inside', // 百分比显示在进度条内
-            color: row.completion === 100 ? '#18a058' : '#2080f0',
-            height: 18,
-            borderRadius: 4
-          }),
-          default: () => `已完成 ${row.acCount} / 总计 ${row.totalCount}`
-        }
-      );
-    }
+          trigger: () =>
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, [
+              h(NProgress, {
+                type: 'line',
+                percentage: pct,
+                showIndicator: false,
+                color: pct === 100 ? 'var(--oj-color-success)' : 'var(--oj-color-primary)',
+                height: 6,
+                borderRadius: 999,
+                style: { flex: 1 },
+              }),
+              h(
+                'span',
+                {
+                  class: 'oj-mono oj-tabular',
+                  style: {
+                    fontSize: '12px',
+                    color: 'var(--oj-text-secondary)',
+                    width: '36px',
+                    textAlign: 'right',
+                    flexShrink: 0,
+                  },
+                },
+                `${pct}%`,
+              ),
+            ]),
+          default: () => `已完成 ${row.acCount} / 总计 ${row.totalCount}`,
+        },
+      )
+    },
   },
   {
     title: '题目数',
     key: 'totalCount',
-    width: 100,
-    align: 'center' as const,
+    width: 84,
+    align: 'center',
+    render: (row: TrainingSheet) => h('span', { class: 'oj-tabular' }, row.totalCount),
   },
   {
     title: '收藏数',
     key: 'favoriteCount',
-    width: 100,
-    align: 'center' as const,
+    width: 84,
+    align: 'center',
+    render: (row: TrainingSheet) => h('span', { class: 'oj-tabular' }, row.favoriteCount),
   },
   {
     title: '评分',
     key: 'rating',
-    width: 150,
-    align: 'center' as const,
+    width: 148,
+    align: 'center',
     render(row: TrainingSheet) {
-      return h(NRate, {
-        readonly: true,
-        defaultValue: row.rating,
-        allowHalf: true,
-        size: 'small'
-      });
-    }
+      const starValue = Math.round((row.rating || 0) * 2) / 2
+      const tooltipText =
+        row.ratingCount > 0
+          ? `${row.rating.toFixed(1)} 分（${row.ratingCount} 人评分）`
+          : '暂无评分'
+      return h(
+        NTooltip,
+        { trigger: 'hover' },
+        {
+          trigger: () =>
+            h(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center' } },
+              [
+                h(NRate, {
+                  readonly: true,
+                  value: starValue,
+                  allowHalf: true,
+                  size: 'small',
+                }),
+              ],
+            ),
+          default: () => tooltipText,
+        },
+      )
+    },
   },
   {
     title: '创建者',
     key: 'creator',
-    width: 120,
-    align: 'left' as const,
-    render: (row: TrainingSheet) => h('span', { style: 'color: #666' }, row.creator)
-  }
-];
+    width: 130,
+    align: 'left',
+    ellipsis: { tooltip: true },
+    render: (row: TrainingSheet) =>
+      h('span', { style: { color: 'var(--oj-text-secondary)' } }, row.creator),
+  },
+]

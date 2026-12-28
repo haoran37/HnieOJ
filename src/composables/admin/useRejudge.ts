@@ -1,181 +1,158 @@
-import { ref, reactive } from 'vue';
-import { useMessage } from 'naive-ui';
-import { formatFullTime } from '@/composables/useTime';
+import { computed, ref, reactive, watch } from 'vue'
+import { useMessage } from 'naive-ui'
+import { api, query, useAction, useData } from '@/utils/api'
+import { date } from '@/utils/dto'
 
-// 重判任务接口
-export interface RejudgeTask {
-  id: number;
-  problemId: string;
-  problemTitle: string;
-  submitter: string; // 提交重判任务的管理员
-  submitTime: string;
-  totalCount: number; // 需要重判的总数
-  processedCount: number; // 已处理数量
-  range: string; // 时间范围
-  status: 'pending' | 'processing' | 'finished' | 'error';
-  result: string; // 简要结果描述，如 "未变化" 或 "变化: x"
-  changeCount: number; // 变化数量
+interface RejudgeRecord {
+  id: number
+  problemId: string
+  problemTitle: string
+  submitter: string
+  created: number
+  since: number
+  until: number
+  totalCount: number
+  processedCount: number
+  changeCount: number
+  supersededCount: number
+}
+export type RejudgeTask = RejudgeRecord & {
+  submitTime: string
+  range: string
+  status: 'processing' | 'finished'
 }
 
-// 重判详情接口
 export interface RejudgeDetail {
-  runId: string;
-  uid: string;
-  username: string;
-  originalStatus: string;
-  currentStatus: string;
-  language: string;
+  runId: number
+  uid: number
+  username: string
+  originalStatus: string
+  currentStatus: string
+  language: string
+  pending: boolean
+  superseded: boolean
+  changed: boolean
 }
+
+type Page<T> = { rows: T[]; total: number }
 
 export function useRejudge() {
-  const message = useMessage();
-
-  // 列表相关
-  const loading = ref(false);
-  const rejudgeList = ref<RejudgeTask[]>([]);
-  const pagination = reactive({
-    page: 1,
-    pageSize: 10,
-    itemCount: 0,
-    showSizePicker: true,
-    pageSizes: [10, 20, 50],
-    onChange: (page: number) => {
-      pagination.page = page;
-      fetchRejudgeList();
+  const message = useMessage()
+  const page = ref(1)
+  const pageSize = ref(10)
+  const { data, loading, error, reload } = useData<Page<RejudgeRecord>>(
+    () => '/admin/rejudge' + query({ paged: 1, page: page.value, size: pageSize.value }),
+    (result) => (result.rows.some((row) => row.processedCount < row.totalCount) ? 3000 : 0),
+    { keepPrevious: true },
+  )
+  const pagination = computed(() => ({
+    page: page.value,
+    pageSize: pageSize.value,
+    itemCount: data.value?.total ?? 0,
+    onChange: (value: number) => {
+      page.value = value
     },
-    onUpdatePageSize: (pageSize: number) => {
-      pagination.pageSize = pageSize;
-      pagination.page = 1;
-      fetchRejudgeList();
-    }
-  });
+    onUpdatePageSize: (size: number) => {
+      pageSize.value = size
+      page.value = 1
+    },
+  }))
+  const rejudgeList = computed<RejudgeTask[]>(() =>
+    (data.value?.rows ?? []).map((item) => ({
+      ...item,
+      status: item.processedCount >= item.totalCount ? 'finished' : 'processing',
+      submitTime: date(item.created),
+      range: item.since
+        ? date(item.since) + ' 至 ' + (item.until ? date(item.until) : '现在')
+        : '全部时间',
+    })),
+  )
 
-  // 添加重判模态框相关
-  const showAddModal = ref(false);
+  const showAddModal = ref(false)
   const addForm = reactive({
-    problemId: '',
-    startTime: null as number | null,
-    endTime: null as number | null,
-    rangeType: 'all' // 'all' | 'custom'
-  });
+    target: 'problem',
+    value: '',
+    range: null as [number, number] | null,
+    rangeType: 'all',
+  })
+  const { run, busy } = useAction()
+  const handleAddRejudge = () =>
+    run(async () => {
+      const value = addForm.value.trim()
+      if (!value || (addForm.rangeType === 'custom' && !addForm.range)) {
+        return message.warning('请填写重判对象和时间范围')
+      }
+      const id = Number(value)
+      if (addForm.target !== 'problem' && (!Number.isSafeInteger(id) || id <= 0)) {
+        return message.warning('请输入有效的编号')
+      }
+      const range = addForm.rangeType === 'custom' ? addForm.range : null
+      const result = await api<{ count: number }>('/admin/rejudge', {
+        problem: addForm.target === 'problem' ? value : '',
+        id: addForm.target === 'submission' ? id : 0,
+        activity: addForm.target === 'activity' ? id : 0,
+        since: range ? Math.floor(range[0] / 1000) : 0,
+        until: range ? Math.floor(range[1] / 1000) : 0,
+      })
+      message.success('已加入队列，共 ' + result.count + ' 条')
+      showAddModal.value = false
+      if (page.value === 1) await reload()
+      else page.value = 1
+    })
 
-  // 详情模态框相关
-  const showDetailModal = ref(false);
-  const detailLoading = ref(false);
-  const currentDetailList = ref<RejudgeDetail[]>([]);
-  const currentTask = ref<RejudgeTask | null>(null);
-
-  // 获取重判列表
-  const fetchRejudgeList = () => {
-    loading.value = true;
-    console.log('API Request: GET /api/admin/rejudge/list', {
-      page: pagination.page,
-      size: pagination.pageSize
-    });
-
-    // Mock Data
-    setTimeout(() => {
-      const mockData: RejudgeTask[] = Array.from({ length: pagination.pageSize }, (_, i) => {
-        const id = (pagination.page - 1) * pagination.pageSize + i + 1;
-        const isFinished = i > 2;
-        const total = Math.floor(Math.random() * 100) + 10;
-        const processed = isFinished ? total : Math.floor(Math.random() * total);
-        const changeCount = isFinished ? (Math.random() > 0.7 ? Math.floor(Math.random() * 10) + 1 : 0) : 0;
-        
-        return {
-          id,
-          problemId: `100${id % 10}`,
-          problemTitle: `Problem Title ${id}`,
-          submitter: 'admin',
-          submitTime: formatFullTime(new Date(Date.now() - id * 3600000)),
-          totalCount: total,
-          processedCount: processed,
-          range: 'All Time',
-          status: isFinished ? 'finished' : 'processing',
-          result: isFinished ? (changeCount > 0 ? `变化: ${changeCount}` : '未变化') : '重判中...',
-          changeCount
-        };
-      });
-
-      rejudgeList.value = mockData;
-      pagination.itemCount = 50;
-      loading.value = false;
-    }, 500);
-  };
-
-  // 提交添加重判
-  const handleAddRejudge = () => {
-    if (!addForm.problemId) {
-      message.warning('请输入题目ID');
-      return;
-    }
-
-    console.log('API Request: POST /api/admin/rejudge', {
-      problemId: addForm.problemId,
-      range: addForm.rangeType === 'all' ? 'all' : { start: addForm.startTime, end: addForm.endTime }
-    });
-
-    message.success('重判任务已添加');
-    showAddModal.value = false;
-    // 重置表单
-    addForm.problemId = '';
-    addForm.rangeType = 'all';
-    addForm.startTime = null;
-    addForm.endTime = null;
-    
-    fetchRejudgeList();
-  };
-
-  // 查看详情
+  const showDetailModal = ref(false)
+  const taskID = ref(0)
+  const detailPage = ref(1)
+  const detailSize = ref(20)
+  const all = ref(true)
+  watch([all, detailSize], () => {
+    detailPage.value = 1
+  }, { flush: 'sync' })
+  const {
+    data: details,
+    loading: detailLoading,
+    error: detailError,
+    reload: reloadDetails,
+  } = useData<Page<RejudgeDetail>>(
+    () =>
+      showDetailModal.value
+        ? '/admin/rejudge/' +
+          taskID.value +
+          query({
+            all: all.value ? 1 : 0,
+            paged: 1,
+            page: detailPage.value,
+            size: detailSize.value,
+          })
+        : '',
+    () => 3000,
+    { keepPrevious: true },
+  )
   const handleShowDetails = (task: RejudgeTask) => {
-    if (task.changeCount === 0) return;
-    
-    currentTask.value = task;
-    showDetailModal.value = true;
-    fetchRejudgeDetails(task.id);
-  };
-
-  // 获取详情数据
-  const fetchRejudgeDetails = (taskId: number) => {
-    detailLoading.value = true;
-    console.log(`API Request: GET /api/admin/rejudge/${taskId}/details`);
-
-    // Mock Data
-    setTimeout(() => {
-      const count = currentTask.value?.changeCount || 5;
-      currentDetailList.value = Array.from({ length: count }, (_, i) => {
-        const statusPool = ['Accepted', 'Wrong Answer', 'Time Limit Exceeded', 'Runtime Error'];
-        const original = statusPool[Math.floor(Math.random() * statusPool.length)] || 'Accepted';
-        let current = statusPool[Math.floor(Math.random() * statusPool.length)] || 'Wrong Answer';
-        while (current === original) {
-          current = statusPool[Math.floor(Math.random() * statusPool.length)] || 'Wrong Answer';
-        }
-
-        return {
-          runId: `${80000 + i}`,
-          uid: `202300${i}`,
-          username: `User_${i}`,
-          originalStatus: original,
-          currentStatus: current,
-          language: ['C++', 'Java', 'Python'][i % 3] || 'C++'
-        };
-      });
-      detailLoading.value = false;
-    }, 400);
-  };
+    taskID.value = task.id
+    all.value = true
+    detailPage.value = 1
+    showDetailModal.value = true
+  }
 
   return {
     loading,
+    error,
+    reload,
     rejudgeList,
     pagination,
     showAddModal,
     addForm,
+    busy,
     showDetailModal,
+    details,
     detailLoading,
-    currentDetailList,
-    currentTask,
-    fetchRejudgeList,
+    detailError,
+    reloadDetails,
+    detailPage,
+    detailSize,
+    all,
     handleAddRejudge,
-    handleShowDetails
-  };
+    handleShowDetails,
+  }
 }

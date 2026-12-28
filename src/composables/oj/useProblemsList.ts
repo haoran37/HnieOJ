@@ -1,68 +1,60 @@
-import { ref } from 'vue'
-import type { ProblemRow, ProblemSearchParams } from '@/types/problem'
-import { sleep } from '@/utils/mock'
-
-const defaultSearchParams: ProblemSearchParams = {
-  keyword: '',
-  source: ['HNIE'],
-  tags: [],
-  difficulty: '',
-  searchInContent: false,
-}
-
-const difficultyPool = ['入门', '简单', '中等', '困难']
-const tagPool = ['动态规划', '数学', '字符串', 'KMP', '图论', '贪心']
-const fallbackDifficulty = '入门'
-const fallbackTags = ['动态规划', '数学'] as const
-
-const buildMockRows = (page: number, pageSize: number): ProblemRow[] => {
-  return Array.from({ length: pageSize }, (_, index) => {
-    const id = 1000 + (page - 1) * pageSize + index + 1
-    const titlePrefix = index % 3 === 0 ? 'A+B Problem' : 'Algorithm Practice'
-    const difficulty = difficultyPool[index % difficultyPool.length] ?? fallbackDifficulty
-    const firstTag = tagPool[index % tagPool.length] ?? fallbackTags[0]
-    const secondTag = tagPool[(index + 1) % tagPool.length] ?? fallbackTags[1]
-
-    return {
-      id: String(id),
-      title: `${titlePrefix} ${id}`,
-      difficulty,
-      tags: [firstTag, secondTag],
-      passRate: Math.floor(Math.random() * 100),
-      rate: (Math.random() * 5).toFixed(1),
-    }
-  })
-}
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { ProblemSearchParams } from '@/types/problem'
+import { levels, type ProblemRow } from '@/utils/dto'
+import { message, query, useData } from '@/utils/api'
 
 export function useProblemsList() {
-  const tableData = ref<ProblemRow[]>([])
-  const loading = ref(false)
-  const total = ref(0)
-  const page = ref(1)
-  const pageSize = ref(30)
-  const searchParams = ref<ProblemSearchParams>({ ...defaultSearchParams })
-
-  const fetchProblems = async () => {
-    loading.value = true
-    try {
-      // TODO: Replace with real API request.
-      await sleep(400)
-      tableData.value = buildMockRows(page.value, pageSize.value)
-      total.value = 14859
-    } finally {
-      loading.value = false
+  const router = useRouter()
+  const route = useRoute()
+  const pageSize = 30
+  const page = computed(() => Math.max(1, Math.floor(Number(route.query.page) || 1)))
+  const searchParams = computed<ProblemSearchParams>(() => {
+    const q = route.query
+    return {
+      keyword: String(q.q || ''),
+      tags: [q.tagName].flat().filter((tag): tag is string => !!tag),
+      source: String(q.source || '').split(',').filter(Boolean),
+      difficulty: levels[Number(q.difficulty)] || '',
+      searchInContent: q.full === '1',
     }
+  })
+  const { data, loading, error, reload } = useData<{ rows: ProblemRow[]; total: number }>(
+    () => {
+      const f = searchParams.value
+      return '/problems' + query({
+        paged: 1, page: page.value, size: pageSize,
+        q: f.keyword, tagName: f.tags, source: f.source.join(','),
+        difficulty: levels.indexOf(f.difficulty), full: Number(f.searchInContent),
+      })
+    },
+    undefined,
+    { keepPrevious: true },
+  )
+  watch(error, (value) => { if (value) message.error(value) })
+  const total = computed(() => data.value?.total ?? 0)
+  const tableData = computed(() =>
+    (data.value?.rows ?? []).map((r) => ({
+      ...r,
+      difficulty: levels[r.difficulty] || '',
+      passRate: r.total ? Math.round((r.accepted * 100) / r.total) : 0,
+      rate: r.total ? ((r.accepted / r.total) * 100).toFixed(1) + '%' : '—',
+    })),
+  )
+
+  function updateSearch(f: ProblemSearchParams) {
+    const next = {
+      ...route.query, page: undefined, q: f.keyword.trim() || undefined,
+      full: f.searchInContent ? '1' : undefined,
+      difficulty: levels.indexOf(f.difficulty) || undefined,
+      source: f.source.join(',') || undefined, tagName: f.tags.length ? f.tags : undefined,
+    }
+    if (router.resolve({ query: next }).fullPath === route.fullPath) void reload()
+    else void router.replace({ query: next })
   }
 
-  const updateSearch = (params: Partial<ProblemSearchParams>) => {
-    searchParams.value = { ...searchParams.value, ...params }
-    page.value = 1
-    void fetchProblems()
-  }
-
-  const handlePageChange = (targetPage: number) => {
-    page.value = targetPage
-    void fetchProblems()
+  function handlePageChange(targetPage: number) {
+    void router.replace({ query: { ...route.query, page: targetPage } })
   }
 
   return {
@@ -72,7 +64,6 @@ export function useProblemsList() {
     page,
     pageSize,
     searchParams,
-    fetchProblems,
     updateSearch,
     handlePageChange,
   }

@@ -1,42 +1,88 @@
-import { ref } from 'vue';
+import { onScopeDispose, ref } from 'vue'
+import { api, message } from '@/utils/api'
+import type { ActivityDetail } from '@/utils/dto'
+import { levels } from '@/utils/dto'
+import type { TrainingProblemItem } from './useTrainingDetail'
 
 export function useTrainingProblems() {
-  const loading = ref(false);
-  const tableData = ref<any[]>([]);
-  const total = ref(0);
-  const page = ref(1);
-  const pageSize = ref(20);
+  const loading = ref(false)
+  const allProblems = ref<TrainingProblemItem[]>([])
+  const tableData = ref<TrainingProblemItem[]>([])
+  const total = ref(0)
+  const page = ref(1)
+  const pageSize = ref(20)
+  const loadedTrainingId = ref('')
 
-  //TODO: 替换真实api
-  const fetchProblemsInTraining = async (trainingId: string) => {
-    loading.value = true;
-    console.log(`API: GET /api/trainings/${trainingId}/problems`, {
-      page: page.value,
-      size: pageSize.value
-    });
+  let controller: AbortController | undefined
+  let disposed = false
 
-    // 模拟 API
-    setTimeout(() => {
-      tableData.value = Array.from({ length: pageSize.value }, (_, i) => {
-        const id = 1000 + (page.value - 1) * 20 + i;
-        return {
-          id: String(id),
-          title: `DP 练习题 - ${id}`,
-          difficulty: ['简单', '普及-', '普及/提高-', '困难'][i % 4],
-          tags: ['DP', '背包'],
-          passRate: Math.floor(Math.random() * 80 + 10),
-          rate: (Math.random() * 5).toFixed(1)
-        };
-      });
-      total.value = 50;
-      loading.value = false;
-    }, 500);
-  };
+  const slicePage = () => {
+    const start = (page.value - 1) * pageSize.value
+    tableData.value = allProblems.value.slice(start, start + pageSize.value)
+  }
+
+  const fetchProblemsInTraining = async (id: string, force = false) => {
+    if (!id || disposed) return
+    if (!force && loadedTrainingId.value === id && allProblems.value.length > 0) {
+      slicePage()
+      return
+    }
+    controller?.abort()
+    const current = new AbortController()
+    controller = current
+    loading.value = true
+
+    try {
+      const { problems = [] } = await api<ActivityDetail>(
+        '/activities/' + encodeURIComponent(id),
+        undefined,
+        'GET',
+        current.signal,
+      )
+      if (current.signal.aborted) return
+
+      allProblems.value = problems.map((p) => ({
+        id: p.id,
+        title: p.title,
+        tags: p.tags || [],
+        difficulty: levels[p.difficulty] || '',
+        accepted: p.accepted,
+        submitted: p.submitted,
+        total: p.submitted,
+        passRate: p.submitted ? Math.round((p.accepted * 100) / p.submitted) : 0,
+        rate: p.submitted ? ((p.accepted / p.submitted) * 100).toFixed(1) + '%' : '—',
+        displayId: p.displayId,
+        color: p.color,
+        score: p.score,
+        solved: p.solved,
+      }))
+      total.value = allProblems.value.length
+      loadedTrainingId.value = id
+      slicePage()
+    } catch (err) {
+      if (!current.signal.aborted) {
+        message.error((err as Error).message)
+      }
+    } finally {
+      if (!current.signal.aborted) {
+        loading.value = false
+      }
+    }
+  }
 
   const handlePageChange = (p: number, trainingId: string) => {
-    page.value = p;
-    fetchProblemsInTraining(trainingId);
-  };
+    page.value = p
+    if (loadedTrainingId.value === trainingId) {
+      slicePage()
+      return
+    }
+    void fetchProblemsInTraining(trainingId)
+  }
+
+  onScopeDispose(() => {
+    disposed = true
+    controller?.abort()
+  })
 
   return {
     loading,
@@ -45,6 +91,6 @@ export function useTrainingProblems() {
     page,
     pageSize,
     fetchProblemsInTraining,
-    handlePageChange
-  };
+    handlePageChange,
+  }
 }

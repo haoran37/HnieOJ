@@ -1,84 +1,121 @@
-import { ref } from 'vue';
+import { onScopeDispose, ref } from 'vue'
+import { api, message, query } from '@/utils/api'
+import type { Activity } from '@/utils/dto'
 
 export interface TrainingSheet {
-  id: string;
-  title: string;
-  type: 'OFFICIAL' | 'USER'; // 官方 or 用户分享
-  completion: number; // 完成度百分比 (0-100)
-  acCount: number;    // 已完成数量
-  totalCount: number; // 总题数
-  favoriteCount: number; // 收藏数
-  rating: number;     // 评分 (0-5)
-  creator: string;    // 创建者
+  id: string
+  title: string
+  type: 'OFFICIAL' | 'USER'
+  completion: number
+  acCount: number
+  totalCount: number
+  favoriteCount: number
+  rating: number
+  ratingCount: number
+  creator: string
 }
 
 export function useTrainingList() {
-  const tableData = ref<TrainingSheet[]>([]);
-  const loading = ref(false);
-  const total = ref(0);
-  const page = ref(1);
-  const pageSize = ref(20);
+  const tableData = ref<TrainingSheet[]>([])
+  const loading = ref(false)
+  const total = ref(0)
+  const page = ref(1)
+  const pageSize = ref(20)
 
-  // 搜索参数
   const searchParams = ref({
     keyword: '',
-    type: 'OFFICIAL' as 'OFFICIAL' | 'USER'
-  });
+    type: 'OFFICIAL' as 'OFFICIAL' | 'USER',
+  })
 
-  // TODO: 使用真实api
-  // TODO: 传递用户Token，由后端计算已完成数量
-  const fetchTrainingSheets = async () => {
-    loading.value = true;
-    try {
-      console.log('Fetching Sheets:', { page: page.value, ...searchParams.value });
-      
-      // 模拟延迟（Gemini3真实太好用了）
-      setTimeout(() => {
-        // 模拟生成数据 (模拟后端返回已经计算好 acCount 的数据)
-        tableData.value = Array.from({ length: 20 }, (_, i) => {
-          const id = 100 + (page.value - 1) * 20 + i;
-          const totalProbs = Math.floor(Math.random() * 30) + 5;
-          const userAc = Math.floor(Math.random() * totalProbs);
-          
-          return {
-            id: String(id),
-            title: searchParams.value.type === 'OFFICIAL' 
-              ? `【官方】算法入门第 ${id} 阶段` 
-              : `Codeforces 上分题单 ${id}`,
-            type: searchParams.value.type,
-            acCount: userAc,
-            totalCount: totalProbs,
-            completion: Number(((userAc / totalProbs) * 100).toFixed(1)),
-            favoriteCount: Math.floor(Math.random() * 10000),
-            rating: Number((3 + Math.random() * 2).toFixed(1)), // 3.0 - 5.0
-            creator: searchParams.value.type === 'OFFICIAL' ? 'HNIEOJ官方' : `User_${Math.floor(Math.random()*1000)}`
-          };
-        });
-        
-        total.value = 62; // 模拟总数
-        loading.value = false;
-      }, 500);
-    } catch (error) {
-      console.error(error);
-      loading.value = false;
+  let controller: AbortController | undefined
+  let requestSeq = 0
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+
+  const clearPendingSearch = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = undefined
     }
-  };
+  }
+
+  const fetchTrainingSheets = async () => {
+    if (disposed) return
+    clearPendingSearch()
+    controller?.abort()
+    const current = new AbortController()
+    controller = current
+    const seq = ++requestSeq
+    loading.value = true
+
+    try {
+      const url =
+        '/activities' +
+        query({
+          kind: 'training',
+          page: page.value,
+          size: pageSize.value,
+          q: searchParams.value.keyword.trim(),
+          scope: searchParams.value.type,
+          paged: 1,
+        })
+      const res = await api<{ rows: Activity[]; total: number }>(url, undefined, 'GET', current.signal)
+      if (current.signal.aborted || seq !== requestSeq) return
+
+      tableData.value = res.rows.map((a) => ({
+        id: String(a.id),
+        title: a.title,
+        type: a.scope === 'USER' ? 'USER' : 'OFFICIAL',
+        acCount: a.solved,
+        totalCount: a.count,
+        completion: Math.round((100 * a.solved) / Math.max(1, a.count)),
+        favoriteCount: a.favorites,
+        rating: a.rating ?? 0,
+        ratingCount: a.ratingCount ?? 0,
+        creator: a.source || a.author || '—',
+      }))
+      total.value = res.total
+    } catch (err) {
+      if (!current.signal.aborted && seq === requestSeq) {
+        message.error((err as Error).message)
+      }
+    } finally {
+      if (!current.signal.aborted && seq === requestSeq) {
+        loading.value = false
+      }
+    }
+  }
 
   const handlePageChange = (p: number) => {
-    page.value = p;
-    fetchTrainingSheets();
-  };
+    if (p === page.value) return
+    page.value = p
+    void fetchTrainingSheets()
+  }
 
-  const handleSearch = () => {
-    page.value = 1;
-    fetchTrainingSheets();
-  };
+  const handleSearch = (immediate = false) => {
+    clearPendingSearch()
+    page.value = 1
+    if (immediate) {
+      void fetchTrainingSheets()
+      return
+    }
+    debounceTimer = setTimeout(() => {
+      debounceTimer = undefined
+      void fetchTrainingSheets()
+    }, 120)
+  }
 
-  // 切换类型 (官方/用户)
   const toggleType = (type: 'OFFICIAL' | 'USER') => {
-    searchParams.value.type = type;
-    handleSearch();
-  };
+    if (searchParams.value.type === type) return
+    searchParams.value.type = type
+    handleSearch(true)
+  }
+
+  onScopeDispose(() => {
+    disposed = true
+    clearPendingSearch()
+    controller?.abort()
+  })
 
   return {
     tableData,
@@ -90,6 +127,6 @@ export function useTrainingList() {
     fetchTrainingSheets,
     handlePageChange,
     handleSearch,
-    toggleType
-  };
+    toggleType,
+  }
 }

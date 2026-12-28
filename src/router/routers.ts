@@ -67,13 +67,13 @@ export const ojRouters: RouteRecordRaw = {
       path: 'contest/:contestId',
       name: 'ContestDetail',
       component: () => import('@/views/oj/ContestsPage/ContestDetail.vue'),
-      meta: { title: '竞赛详情', hideInMenu: true, activeMenu: 'ContestsList' },
+      meta: { title: '竞赛详情', hideInMenu: true, activeMenu: 'ContestsList', constant: true },
       redirect: to => `/contest/${to.params.contestId}/description`,
       children: [
         {
           name: 'ContestDescription',
           path: 'description',
-          meta: { title: '比赛说明', hideInMenu: true, activeMenu: 'ContestsList' },
+          meta: { title: '比赛说明', hideInMenu: true, activeMenu: 'ContestsList', constant: true },
           component: () => import('@/views/oj/ContestsPage/components/ContestDescription.vue')
         },
         {
@@ -85,7 +85,7 @@ export const ojRouters: RouteRecordRaw = {
         {
           name: 'ContestScoreboard',
           path: 'scoreboard',
-          meta: { title: '排行榜', hideInMenu: true, activeMenu: 'ContestsList' },
+          meta: { title: '排行榜', hideInMenu: true, activeMenu: 'ContestsList', constant: true },
           component: () => import('@/views/oj/ContestsPage/components/ContestScoreboard.vue')
         }
       ]
@@ -152,20 +152,30 @@ export const ojRouters: RouteRecordRaw = {
     {
       path: 'rank',
       name: 'Rank',
-      meta: { title: '排名' },
+      meta: { title: '排名', constant: true },
       component: () => import('@/views/oj/RankPage.vue')
     },
     {
+      path: 'announcements',
+      name: 'AnnouncementList',
+      meta: { title: '公告', hideInMenu: true, constant: true },
+      component: () => import('@/views/oj/AnnouncementPage/AnnouncementList.vue')
+    },
+    {
+      path: 'announcements/:id',
+      name: 'AnnouncementDetail',
+      component: () => import('@/views/oj/AnnouncementPage/AnnouncementDetail.vue'),
+      meta: { title: '公告详情', hideInMenu: true, constant: true }
+    },
+    {
       path: 'news',
-      name: 'NewsList',
-      meta: { title: '新闻', hideInMenu: true, constant: true },
-      component: () => import('@/views/oj/NewsPage/NewsList.vue')
+      meta: { title: '公告', hideInMenu: true, constant: true },
+      redirect: '/announcements'
     },
     {
       path: 'news/:id',
-      name: 'NewsDetail',
-      component: () => import('@/views/oj/NewsPage/NewsDetail.vue'),
-      meta: { title: '新闻详情', hideInMenu: true }
+      meta: { title: '公告详情', hideInMenu: true, constant: true },
+      redirect: to => `/announcements/${to.params.id}`
     },
     {
       path: 'discuss',
@@ -182,7 +192,7 @@ export const ojRouters: RouteRecordRaw = {
     {
       path: 'discuss/:id',
       name: 'DiscussDetail',
-      meta: { title: '讨论详情', hideInMenu: true, activeMenu: 'DiscussList' },
+      meta: { title: '讨论详情', hideInMenu: true, activeMenu: 'DiscussList', constant: true },
       component: () => import('@/views/oj/DiscussPage/DiscussDetail.vue')
     },
     {
@@ -234,18 +244,6 @@ export const ojRouters: RouteRecordRaw = {
           component: () => import('@/views/oj/UserPage/views/UserSetting.vue')
         }
       ]
-    },
-    {
-      path: 'wiki',
-      name: 'WIKI',
-      meta: { title: 'WIKI', constant: true },
-      component: () => import('@/views/oj/WikiPage.vue')
-    },
-    {
-      path: 'explore',
-      name: 'Explore',
-      meta: { title: '探索', constant: true },
-      component: () => import('@/views/oj/ExplorePage.vue')
     }
   ]
 }
@@ -264,18 +262,13 @@ export const adminRouters: RouteRecordRaw = {
     {
       path: 'content',
       name: 'ContentManage',
-      meta: { title: '资讯管理', icon: icon(NewspaperOutline) },
+      meta: { title: '公告与通知', icon: icon(NewspaperOutline) },
       children: [
         {
           path: 'announcement',
           name: 'AdminAnnouncement',
           meta: { title: '公告管理' },
           component: () => import('@/views/admin/ContentManage/Announcement.vue') },
-        {
-          path: 'news',
-          name: 'AdminNews',
-          meta: { title: '新闻管理' },
-          component: () => import('@/views/admin/ContentManage/News.vue') },
         {
           path: 'notification',
           name: 'AdminNotice',
@@ -293,6 +286,11 @@ export const adminRouters: RouteRecordRaw = {
           name: 'AdminUserList',
           meta: { title: '用户列表' },
           component: () => import('@/views/admin/UserManage/UserList.vue') },
+        {
+          path: 'organization',
+          name: 'AdminOrganization',
+          meta: { title: '组织与班级' },
+          component: () => import('@/views/admin/UserManage/Organization.vue') },
         {
           path: 'registration',
           name: 'AdminUserRegistration',
@@ -393,11 +391,6 @@ export const adminRouters: RouteRecordRaw = {
           meta: { title: '编辑比赛', hideInMenu: true, activeMenu: 'AdminContestList' },
           component: () => import('@/views/admin/ContestManage/ContestList/components/ContestEdit.vue') },
         {
-          path: 'team',
-          name: 'AdminContestTeam',
-          meta: { title: '比赛队伍管理' },
-          component: () => import('@/views/admin/ContestManage/TeamManage.vue') },
-        {
           path: 'achievement',
           name: 'AdminContestAchievement',
           meta: { title: '添加比赛成就' },
@@ -455,7 +448,7 @@ export const adminRouters: RouteRecordRaw = {
         {
           path: 'service',
           name: 'AdminService',
-          meta: { title: '服务管理' },
+          meta: { title: '判题机管理' },
           component: () => import('@/views/admin/SystemManage/Service.vue') },
         {
           path: 'config',
@@ -473,6 +466,13 @@ export const routes: RouteRecordRaw[] = [
   // 后台路由
   adminRouters,
   // 独立页面
+  {path:'/contest-mode',name:'ContestMode',meta:{ title:'比赛模式',constant:true },component:()=>import('@/views/special/ContestMode.vue')},
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    meta: { title: '找回密码',constant:true },
+    component: () => import('@/views/auth/ResetPassword.vue')
+  },
   {
     path: '/login',
     name: 'Login',

@@ -1,27 +1,58 @@
 <template>
-  <div class="rejudge-container">
-    <div class="header">
-      <h2 class="title">重判题目</h2>
-      <n-button type="primary" @click="showAddModal = true">
-        添加重判
-      </n-button>
-    </div>
+  <div class="rejudge-page">
+    <n-card :bordered="false" title="重判题目">
+      <template #header-extra>
+        <n-button size="small" type="primary" @click="showAddModal = true">
+          添加重判
+        </n-button>
+      </template>
 
-    <n-data-table
-      remote
-      :columns="columns"
-      :data="rejudgeList"
-      :loading="loading"
-      :pagination="pagination"
-      :row-key="(row) => row.id"
-      class="rejudge-table"
-      :scroll-x="1200"
-    />
+      <n-alert v-if="error" type="error" class="mb-3">
+        {{ error }}
+        <n-button text @click="reload">重试</n-button>
+      </n-alert>
 
-    <n-modal v-model:show="showAddModal" preset="dialog" title="添加重判任务">
-      <n-form label-placement="left" label-width="80">
-        <n-form-item label="题目ID">
-          <n-input v-model:value="addForm.problemId" placeholder="请输入题目ID" />
+      <div class="oj-paginated-shell">
+        <div
+          class="oj-paginated-body"
+          :style="tableMinHeight ? { minHeight: `${tableMinHeight}px` } : undefined"
+        >
+          <n-data-table
+            size="small"
+            remote
+            :columns="columns"
+            :data="rejudgeList"
+            :loading="loading"
+            :row-key="(row: RejudgeTask) => row.id"
+            :scroll-x="1120"
+          />
+        </div>
+
+        <AdminPagination
+          :page="pagination.page"
+          :page-size="pagination.pageSize"
+          :total="pagination.itemCount"
+          :page-sizes="[10, 20, 50]"
+          unit="条任务"
+          @update:page="pagination.onChange"
+          @update:page-size="pagination.onUpdatePageSize"
+        />
+      </div>
+    </n-card>
+
+    <n-modal
+      v-model:show="showAddModal"
+      preset="card"
+      title="添加重判任务"
+      :mask-closable="false"
+      style="width: min(520px, 92vw)"
+    >
+      <n-form label-placement="left" :label-width="80">
+        <n-form-item label="重判对象">
+          <n-select v-model:value="addForm.target" :options="targets" @update:value="addForm.value = ''" />
+        </n-form-item>
+        <n-form-item label="编号" required>
+          <n-input v-model:value="addForm.value" :placeholder="targetPlaceholder" />
         </n-form-item>
         <n-form-item label="时间范围">
           <n-radio-group v-model:value="addForm.rangeType">
@@ -33,16 +64,17 @@
         </n-form-item>
         <n-form-item v-if="addForm.rangeType === 'custom'" label="选择时间">
           <n-date-picker
-            v-model:value="dateRange"
+            v-model:value="addForm.range"
             type="datetimerange"
             clearable
+            style="width: 100%"
           />
         </n-form-item>
       </n-form>
-      <template #action>
-        <n-space>
-          <n-button @click="showAddModal = false">取消</n-button>
-          <n-button type="primary" @click="handleAddRejudge">确认</n-button>
+      <template #footer>
+        <n-space justify="end">
+          <n-button size="small" @click="showAddModal = false">取消</n-button>
+          <n-button size="small" type="primary" :loading="busy" @click="handleAddRejudge">确认</n-button>
         </n-space>
       </template>
     </n-modal>
@@ -50,235 +82,251 @@
     <n-modal
       v-model:show="showDetailModal"
       preset="card"
-      title="重判变化详情"
-      style="width: 900px"
+      title="重判详情"
+      style="width: min(920px, 94vw)"
     >
-      <n-data-table
-        :columns="detailColumns"
-        :data="currentDetailList"
-        :loading="detailLoading"
-        :max-height="500"
-        :scroll-x="800"
-      />
+      <n-space vertical :size="12">
+        <n-radio-group v-model:value="all" size="small">
+          <n-radio-button :value="true">全部提交</n-radio-button>
+          <n-radio-button :value="false">判决有变化</n-radio-button>
+        </n-radio-group>
+
+        <n-alert v-if="detailError" type="error">
+          {{ detailError }}
+          <n-button text @click="reloadDetails">重试</n-button>
+        </n-alert>
+
+        <n-data-table
+          size="small"
+          :columns="detailColumns"
+          :data="details?.rows || []"
+          :loading="detailLoading"
+          :max-height="460"
+          :scroll-x="780"
+        />
+
+        <AdminPagination
+          :page="detailPage"
+          :page-size="detailSize"
+          :total="details?.total || 0"
+          :page-sizes="[10, 20, 50]"
+          unit="条提交"
+          @update:page="detailPage = $event"
+          @update:page-size="detailSize = $event"
+        />
+      </n-space>
     </n-modal>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { ref, h, onMounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
-import { 
-  NButton, NDataTable, NModal, NForm, NFormItem, NInput, 
-  NRadioGroup, NRadio, NSpace, NDatePicker, NProgress
-} from 'naive-ui';
-import { useRejudge, type RejudgeTask, type RejudgeDetail } from '@/composables/admin/useRejudge';
-import { statusConfig } from '@/utils/statusColumns';
+import { computed, h } from 'vue'
+import {
+  NButton,
+  NDataTable,
+  NModal,
+  NForm,
+  NFormItem,
+  NInput,
+  NRadioGroup,
+  NRadio,
+  NSpace,
+  NDatePicker,
+  NProgress,
+  type DataTableColumns,
+} from 'naive-ui'
+import AdminPagination from '@/components/admin/AdminPagination.vue'
+import { calcTableMinHeight } from '@/utils/adminUi'
+import { useRejudge, type RejudgeTask, type RejudgeDetail } from '@/composables/admin/useRejudge'
+import { statusConfig } from '@/utils/statusColumns'
 
-const router = useRouter();
 const {
   loading,
+  error,
+  reload,
   rejudgeList,
   pagination,
   showAddModal,
   addForm,
+  busy,
   showDetailModal,
+  details,
   detailLoading,
-  currentDetailList,
-  fetchRejudgeList,
+  detailError,
+  reloadDetails,
+  detailPage,
+  detailSize,
+  all,
   handleAddRejudge,
-  handleShowDetails
-} = useRejudge();
+  handleShowDetails,
+} = useRejudge()
 
-// 日期范围处理
-const dateRange = ref<[number, number] | null>(null);
+const tableMinHeight = computed(() =>
+  calcTableMinHeight(pagination.value.itemCount, pagination.value.pageSize),
+)
 
-watch(dateRange, (val) => {
-  if (val) {
-    addForm.startTime = val[0];
-    addForm.endTime = val[1];
-  } else {
-    addForm.startTime = null;
-    addForm.endTime = null;
-  }
-});
+const targets = [
+  { label: '题目', value: 'problem' },
+  { label: '单条提交', value: 'submission' },
+  { label: '比赛、题单或作业', value: 'activity' },
+]
 
-// 主列表列定义
-const columns = [
-  { title: 'PID', key: 'problemId', width: 100, fixed: 'left' as const },
-  { 
-    title: '标题', 
-    key: 'problemTitle', 
-    minWidth: 150,
-    render(row: RejudgeTask) {
+const targetPlaceholder = computed(() =>
+  addForm.target === 'problem'
+    ? '请输入题号'
+    : addForm.target === 'submission'
+      ? '请输入提交编号'
+      : '请输入活动编号',
+)
+
+const columns: DataTableColumns<RejudgeTask> = [
+  {
+    title: 'PID',
+    key: 'problemId',
+    width: 100,
+    fixed: 'left',
+    render: (row) => h('span', { class: 'oj-mono oj-tabular' }, row.problemId || '—'),
+  },
+  {
+    title: '标题',
+    key: 'problemTitle',
+    minWidth: 180,
+    ellipsis: { tooltip: true },
+    render(row) {
+      if (!row.problemId) return row.problemTitle
       return h(
         'a',
         {
-          style: { color: '#2080f0', cursor: 'pointer', fontWeight: 500, textDecoration: 'none' },
-          onClick: (e: MouseEvent) => {
-            e.preventDefault();
-            router.push(`/problem/${row.problemId}`);
-          }
+          href: `/problem/${row.problemId}`,
+          target: '_blank',
+          class: 'oj-link',
         },
-        row.problemTitle
-      );
-    }
+        row.problemTitle,
+      )
+    },
   },
-  { title: '提交者', key: 'submitter', width: 120 },
-  { title: '提交时间', key: 'submitTime', width: 180 },
-  { title: '重判量', key: 'totalCount', width: 100, align: 'center' as const },
-  { title: '范围', key: 'range', width: 120 },
+  { title: '提交者', key: 'submitter', width: 120, ellipsis: { tooltip: true } },
+  {
+    title: '提交时间',
+    key: 'submitTime',
+    width: 164,
+    render: (row) => h('span', { class: 'oj-tabular' }, row.submitTime),
+  },
+  {
+    title: '重判量',
+    key: 'totalCount',
+    width: 84,
+    align: 'center',
+    render: (row) => h('span', { class: 'oj-tabular' }, row.totalCount),
+  },
+  { title: '范围', key: 'range', width: 130, ellipsis: { tooltip: true } },
   {
     title: '状态',
     key: 'status',
-    width: 200,
-    render(row: RejudgeTask) {
-      const percentage = row.totalCount > 0 
-        ? Math.floor((row.processedCount / row.totalCount) * 100) 
-        : 0;
-      
-      const status = row.status === 'finished' ? 'success' : (row.status === 'error' ? 'error' : 'warning');
-      
+    width: 180,
+    render(row) {
+      const percentage =
+        row.totalCount > 0 ? Math.floor((row.processedCount / row.totalCount) * 100) : 0
+      const status = row.status === 'finished' ? 'success' : 'warning'
       return h(NProgress, {
         type: 'line',
-        percentage: percentage,
-        status: status,
+        percentage,
+        status,
         indicatorPlacement: 'inside',
-        processing: row.status === 'processing'
-      });
-    }
+        processing: row.status === 'processing',
+      })
+    },
   },
   {
     title: '结果',
     key: 'result',
     width: 150,
-    render(row: RejudgeTask) {
-      if (row.status !== 'finished') return row.result;
-      
-      if (row.changeCount === 0) {
-        return h('span', { style: { color: '#18a058' } }, '未变化');
-      }
-      
+    render(row) {
       return h(
         NButton,
         {
           text: true,
+          size: 'tiny',
           type: 'error',
           style: { textDecoration: 'underline' },
-          onClick: () => handleShowDetails(row)
+          onClick: () => handleShowDetails(row),
         },
-        { default: () => row.result }
-      );
-    }
-  }
-];
+        {
+          default: () =>
+            row.changeCount + ' 条变化' + (row.supersededCount ? '，' + row.supersededCount + ' 条已替代' : ''),
+        },
+      )
+    },
+  },
+]
 
-// 详情列表列定义
-const detailColumns = [
+const detailColumns: DataTableColumns<RejudgeDetail> = [
   {
     title: 'Run ID',
     key: 'runId',
-    width: 100,
-    render(row: RejudgeDetail) {
+    width: 90,
+    render(row) {
       return h(
         'a',
         {
-          style: { color: '#007BFF', cursor: 'pointer', fontWeight: 'bold' },
-          onClick: (e: MouseEvent) => {
-            e.preventDefault();
-            router.push(`/status/${row.runId}`);
-          }
+          href: `/status/${row.runId}`,
+          target: '_blank',
+          class: 'oj-link oj-mono oj-tabular',
+          style: { fontWeight: 600 },
         },
-        row.runId
-      );
-    }
+        row.runId,
+      )
+    },
   },
   {
     title: 'UID',
     key: 'uid',
-    width: 120,
-    render(row: RejudgeDetail) {
+    width: 84,
+    render(row) {
       return h(
         'a',
         {
-          style: { color: '#007BFF', cursor: 'pointer' },
-          onClick: (e: MouseEvent) => {
-            e.preventDefault();
-            router.push(`/user/${row.uid}`);
-          }
+          href: `/user/${row.uid}`,
+          target: '_blank',
+          class: 'oj-link oj-mono oj-tabular',
         },
-        row.uid
-      );
-    }
+        row.uid,
+      )
+    },
   },
-  { title: 'Name', key: 'username', width: 120 },
-  { 
-    title: 'Original Status', 
-    key: 'originalStatus', 
-    width: 180,
-    render(row: RejudgeDetail) {
-      const config = statusConfig[row.originalStatus] || { color: '#999', label: row.originalStatus };
-      return h(
-        'span',
-        { 
-          style: { 
-            color: config.color, 
-            fontWeight: 'bold'
-          }
-        },
-        config.label
-      );
-    }
+  { title: '账号', key: 'username', width: 130, ellipsis: { tooltip: true } },
+  {
+    title: '原判决',
+    key: 'originalStatus',
+    width: 170,
+    render(row) {
+      const config = statusConfig[row.originalStatus] || {
+        color: 'var(--oj-status-pending)',
+        label: row.originalStatus,
+      }
+      return h('span', { style: { color: config.color, fontWeight: 700 } }, config.label)
+    },
   },
-  { 
-    title: 'Current Status', 
-    key: 'currentStatus', 
-    width: 180,
-    render(row: RejudgeDetail) {
-      const config = statusConfig[row.currentStatus] || { color: '#999', label: row.currentStatus };
-      return h(
-        'span',
-        { 
-          style: { 
-            color: config.color, 
-            fontWeight: 'bold'
-          }
-        },
-        config.label
-      );
-    }
+  {
+    title: '现判决',
+    key: 'currentStatus',
+    width: 170,
+    render(row) {
+      if (row.pending) return '待评测'
+      if (row.superseded) return '已被新任务替代'
+      const config = statusConfig[row.currentStatus] || {
+        color: 'var(--oj-status-pending)',
+        label: row.currentStatus,
+      }
+      return h('span', { style: { color: config.color, fontWeight: 700 } }, config.label)
+    },
   },
-  { title: 'Lang', key: 'language', width: 100 }
-];
-
-onMounted(() => {
-  fetchRejudgeList();
-});
+  { title: '语言', key: 'language', width: 96, align: 'center' },
+]
 </script>
 
 <style scoped lang="less">
-.rejudge-container {
-  padding: 20px;
-  background-color: #fff;
-  border-radius: 4px;
-  
-  .header {
-    margin-bottom: 16px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-
-    .title {
-      margin: 0;
-      font-size: 18px;
-      font-weight: bold;
-      color: #333;
-    }
-  }
-  
-  .rejudge-table {
-    :deep(.n-data-table-th) {
-      font-weight: bold;
-    }
-  }
+.mb-3 {
+  margin-bottom: 12px;
 }
 </style>

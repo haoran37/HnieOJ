@@ -1,17 +1,17 @@
 <template>
-  <div class="discussion-item" @click="$emit('click-card')">
-    
+  <article class="discussion-item" @click="$emit('click-card')">
     <div class="avatar-box">
-      <n-avatar
-        round
-        :size="42"
-        :src="avatar || 'https://07akioni.oss-cn-beijing.aliyuncs.com/07akioni.jpeg'"
-      />
+      <n-avatar v-if="avatar" round :size="38" :src="avatar" />
+      <n-avatar v-else round :size="38">
+        {{ username.slice(0, 1).toUpperCase() }}
+      </n-avatar>
     </div>
 
     <div class="content-box">
       <div class="title" @click.stop="$emit('click-title')">
-        <n-tag v-if="isTop" type="error" size="small" :bordered="false" class="top-tag">置顶</n-tag>
+        <n-tag v-if="isTop" type="error" size="small" :bordered="false" class="top-tag">
+          置顶
+        </n-tag>
         <n-ellipsis
           class="title-ellipsis"
           :line-clamp="1"
@@ -25,28 +25,28 @@
         <span class="username" @click.stop="$emit('click-user', username)">
           {{ username }}
         </span>
-        <span class="date">发布于 {{ date }}</span>
+        <span class="sep">·</span>
+        <span class="date oj-tabular">发布于 {{ date }}</span>
       </div>
     </div>
 
     <div class="right-info-column">
-      
       <div class="tags-row">
         <n-button
           v-if="problemId"
           text
           type="primary"
-          class="link-btn"
+          class="link-btn oj-mono"
           @click.stop="$emit('click-id', problemId)"
         >
           {{ problemId }}
         </n-button>
 
-        <span class="divider" v-if="problemId">|</span>
+        <span v-if="problemId" class="divider" aria-hidden="true" />
 
-        <n-tag 
-          :type="category === 'Site' ? 'info' : 'warning'" 
-          size="small" 
+        <n-tag
+          :type="category === 'Site' ? 'info' : 'warning'"
+          size="small"
           :bordered="false"
           class="category-tag"
           @click.stop="$emit('click-category', category)"
@@ -55,18 +55,17 @@
         </n-tag>
       </div>
 
-      <div class="reply-row">
-        <n-icon class="icon"><ChatbubblesIcon /></n-icon>
+      <div class="reply-row oj-tabular">
+        <n-icon class="icon" :size="15"><ChatbubblesIcon /></n-icon>
         <span>{{ replyCount }}</span>
       </div>
-
     </div>
-  </div>
+  </article>
 </template>
 
 <script setup lang="ts">
-import { ChatbubblesOutline as ChatbubblesIcon } from '@vicons/ionicons5';
-import { NTag, NAvatar, NEllipsis, NButton, NIcon } from 'naive-ui';
+import { ChatbubblesOutline as ChatbubblesIcon } from '@vicons/ionicons5'
+import { NTag, NAvatar, NEllipsis, NButton, NIcon } from 'naive-ui'
 
 defineProps<{
   title: string
@@ -79,36 +78,38 @@ defineProps<{
   isTop?: boolean
 }>()
 
-defineEmits([
-  'click-card',
-  'click-title',
-  'click-user',
-  'click-id',
-  'click-category'
-])
+defineEmits(['click-card', 'click-title', 'click-user', 'click-id', 'click-category'])
 </script>
 
 <style scoped lang="less">
 .discussion-item {
   display: flex;
   align-items: center;
-  padding: 12px 16px;
-  border: 1.5px solid #5fb4e5;
-  border-radius: 4px;
+  padding: 13px 16px;
+  border: 1px solid var(--oj-border-color);
+  border-radius: var(--oj-radius-sm);
   margin-bottom: 10px;
-  background-color: #fff;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  background-color: var(--oj-bg-card);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 
-  // &:hover {
-    // background-color: #f0faff;
-    // border-color: #007bff;
-    // box-shadow: 0 2px 8px rgba(0, 123, 255, 0.1);
-    // transform: translateX(4px); // 向右浮动
-  // }
+  &:last-child {
+    margin-bottom: 0;
+  }
+
+  &:hover {
+    border-color: var(--oj-color-primary-border);
+    background-color: var(--oj-bg-hover);
+    box-shadow: var(--oj-shadow-xs);
+
+    .title {
+      color: var(--oj-color-primary);
+    }
+  }
 }
 
 .avatar-box {
-  margin-right: 15px;
+  margin-right: 14px;
   flex-shrink: 0;
 }
 
@@ -118,59 +119,55 @@ defineEmits([
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding-left: 4px;
+  gap: 4px;
 }
 
 .title {
   display: flex;
   align-items: center;
-  height: 22px;
-  margin-bottom: 4px;
+  gap: 8px;
   cursor: pointer;
-  color: #333;
+  color: var(--oj-text-primary);
   font-weight: 600;
   width: fit-content;
   max-width: 100%;
+  transition: color 0.18s ease;
 
   .top-tag {
-    margin-right: 6px;
-    height: 18px;
-    line-height: 18px;
-    font-size: 12px;
+    flex-shrink: 0;
+    font-size: 11px;
   }
-
-  // &:hover {
-  //   color: #2080f0;
-  // }
 }
 
 .title-ellipsis {
   display: block;
   width: 100%;
   overflow: hidden;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .meta {
-  font-size: 12px;
+  font-size: 13px;
   display: flex;
   align-items: center;
-  
+  gap: 6px;
+  color: var(--oj-text-tertiary);
+
   .username {
-    color: #18a058;
-    font-weight: bold;
-    margin-right: 8px;
+    color: var(--oj-text-secondary);
+    font-weight: 600;
     cursor: pointer;
 
     &:hover {
+      color: var(--oj-color-primary);
       text-decoration: underline;
-      opacity: 0.8;
     }
   }
 
-  .date {
-    color: #999;
+  .sep {
+    opacity: 0.6;
   }
 }
 
@@ -181,29 +178,39 @@ defineEmits([
   justify-content: center;
   gap: 6px;
   margin-left: 16px;
-  min-width: 100px; 
+  flex-shrink: 0;
 
   .tags-row {
     display: flex;
     align-items: center;
-    
+
     .link-btn {
       font-size: 14px;
-      font-weight: 500;
+      font-weight: 400;
+      line-height: 1;
+      min-width: 3.4em;
+      justify-content: flex-end;
+      transition: font-weight 0.12s ease, color 0.15s ease;
+
       &:hover {
+        font-weight: 700;
         text-decoration: underline;
-        opacity: 0.8;
+        text-underline-offset: 2px;
       }
     }
 
     .divider {
-      margin: 0 8px;
-      color: #ccc;
+      display: inline-block;
+      width: 1px;
+      height: 13px;
+      margin: 0 9px;
+      background-color: var(--oj-border-strong);
+      flex-shrink: 0;
     }
 
     .category-tag {
       cursor: pointer;
-      &:hover { opacity: 0.8; }
+      font-weight: 600;
     }
   }
 
@@ -211,10 +218,8 @@ defineEmits([
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
-    color: #999;
-    
-    .icon { font-size: 14px; margin-top: 1px; }
+    font-size: 13px;
+    color: var(--oj-text-tertiary);
   }
 }
 </style>

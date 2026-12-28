@@ -1,59 +1,80 @@
-import { ref } from 'vue';
+import { api } from '@/utils/api'
+import type { ActivityDetail } from '@/utils/dto'
+import { ref } from 'vue'
 
 export interface HomeworkDetail {
-  id: string;
-  title: string;
-  courseName: string; 
-  beginTime: string;
-  deadline: string;
-  status: 'active' | 'ended';
-  description: string;
-  // 仅教师可见
-  stats: {
-    studentCount: number;
-    submittedCount: number;
-    averageScore: number;
-  };
+  id: string
+  title: string
+  rule: string
+  type: string
+  courseName: string
+  beginTime: string
+  deadline: string
+  hasDeadline: boolean
+  isPublic: boolean
+  locked: boolean
+  status: 'upcoming' | 'active' | 'ended'
+  description: string
+  // 仅教师/管理员可见
+  stats?: {
+    studentCount: number
+    submittedCount: number
+    averageScore: number
+  }
 }
 
 export function useHomeworkDetail() {
-  const loading = ref(false);
+  const loading = ref(false)
+  const hasLoaded = ref(false)
+  const loadError = ref('')
+  const loadErrorStatus = ref<'403' | '404' | '500'>('404')
   const detail = ref<HomeworkDetail>({
     id: '',
     title: '',
+    rule: 'OI',
+    type: 'OI',
     courseName: '',
     beginTime: '',
     deadline: '',
+    hasDeadline: true,
+    isPublic: true,
+    locked: false,
     status: 'active',
     description: '',
-    stats: { studentCount: 0, submittedCount: 0, averageScore: 0 }
-  });
+  })
 
-  //TODO: 替换真实api
-  const fetchHomeworkDetail = async (hid: string) => {
-    loading.value = true;
-    setTimeout(() => {
-      const now = new Date();
-      const start = new Date(now.getTime() + 3600 * 1);
-      const end = new Date(now.getTime() + 3600 * 10);
-
+  const fetchHomeworkDetail = async (id: string) => {
+    loading.value = true
+    loadError.value = ''
+    try {
+      const { activity: a, stats } = await api<ActivityDetail>('/activities/' + encodeURIComponent(id))
+      const now = Date.now()
+      const hasDeadline = Boolean(a.end && a.end > 0)
       detail.value = {
-        id: hid,
-        title: '第三周作业：数组与链表基础',
-        courseName: '2025秋-数据结构与算法(2班)',
-        beginTime: start.toISOString(),
-        deadline: end.toISOString(),
-        status: 'active',
-        description: `### 作业要求\n1. 请独立完成所有题目。\n2. 截止日期前可多次提交，**IOI赛制**取最高分。`,
-        stats: {
-          studentCount: 45,
-          submittedCount: 38,
-          averageScore: 86.5
-        }
-      };
-      loading.value = false;
-    }, 400);
-  };
+        id,
+        title: a.title,
+        rule: a.rule,
+        type: a.rule,
+        courseName: a.source || a.class || '',
+        description: a.body,
+        beginTime: new Date(a.start * 1000).toISOString(),
+        deadline: new Date((hasDeadline ? a.end : 4102444800) * 1000).toISOString(),
+        hasDeadline,
+        isPublic: a.public,
+        locked: a.locked,
+        status:
+          now < a.start * 1000 ? 'upcoming' : !hasDeadline || now < a.end * 1000 ? 'active' : 'ended',
+        stats,
+      }
+      hasLoaded.value = true
+    } catch (err) {
+      const status = (err as { status?: number })?.status
+      loadErrorStatus.value = status === 404 ? '404' : status === 403 || status === 401 ? '403' : '500'
+      loadError.value = (err as Error).message || '无法加载作业详情'
+    } finally {
+      loading.value = false
+    }
+  }
 
-  return { loading, detail, fetchHomeworkDetail };
+  return { loading, hasLoaded, loadError, loadErrorStatus, detail, fetchHomeworkDetail }
 }

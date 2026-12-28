@@ -1,474 +1,670 @@
-import { ref, reactive, h, computed } from 'vue';
-import { useRouter } from 'vue-router';
-import { NButton, NTag, NSpace, useMessage, NPopconfirm, type DataTableColumns } from 'naive-ui';
-import { formatFullTime } from '@/composables/useTime';
-import { stringToColor, stringToTextColor } from '@/utils/colorUtils';
+import { ref, reactive, h, computed } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  NButton,
+  NTag,
+  NSpace,
+  NTooltip,
+  useMessage,
+  NPopconfirm,
+  type DataTableColumns,
+} from 'naive-ui'
+import { api, loadData as load } from '@/utils/api'
+import { formatFullTime } from '@/composables/useTime'
+import { useClassFilters } from '@/composables/oj/useClassFilters'
+import {
+  addProblem,
+  addProblems,
+  listActivities,
+  readActivity,
+  saveActivity,
+  useActivityPublication,
+} from './activity'
 
 // --- 类型定义 ---
 export interface OptionNode {
-  label: string;
-  value: string;
-  disabled?: boolean;
+  label: string
+  value: string
+  disabled?: boolean
+}
+
+export interface TeachingClassGroup {
+  id: string
+  collegeId: string
+  college: string
+  name: string
+  grade: string
+}
+
+const RULE_PRIORITY = new Map<string, number>([
+  ['OI', 0],
+  ['IOI', 1],
+  ['ACM', 2],
+])
+
+const NEUTRAL_TAG_COLOR = {
+  color: 'var(--oj-bg-muted)',
+  textColor: 'var(--oj-text-secondary)',
+  borderColor: 'var(--oj-border-color)',
+}
+
+const tagVisualWidth = (tag: string): number => {
+  let width = 0
+  for (const ch of tag) {
+    width += ch.charCodeAt(0) > 127 ? 2 : 1
+  }
+  return width
+}
+
+function sortHomeworkTags(rule: string | undefined, rawTags: Array<{ name: string }> | undefined): string[] {
+  const seen = new Set<string>()
+  const unique: string[] = []
+  const push = (raw?: string) => {
+    const trimmed = raw?.trim()
+    if (!trimmed) return
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    unique.push(trimmed)
+  }
+  push(rule)
+  for (const item of rawTags || []) {
+    push(item?.name)
+  }
+  return unique.sort((a, b) => {
+    const pa = RULE_PRIORITY.get(a.toUpperCase()) ?? 100
+    const pb = RULE_PRIORITY.get(b.toUpperCase()) ?? 100
+    if (pa !== pb) return pa - pb
+    const widthDiff = tagVisualWidth(a) - tagVisualWidth(b)
+    if (widthDiff !== 0) return widthDiff
+    return a.localeCompare(b, 'zh-CN', { numeric: true })
+  })
+}
+
+const NEUTRAL_TAG_STYLE = {
+  height: '20px',
+  lineHeight: '20px',
+  padding: '0 6px',
+  fontSize: '11.5px',
+  fontWeight: '400',
 }
 
 // --- 作业列表逻辑 ---
 export function useHomeworkList() {
-  const router = useRouter();
-  const message = useMessage();
+  const router = useRouter()
+  const message = useMessage()
 
-  const loading = ref(false);
-  const tableData = ref<any[]>([]);
-  const searchKeyword = ref('');
+  const loading = ref(false)
+  const error = ref('')
+  const tableData = ref<any[]>([])
+  const searchKeyword = ref('')
+  const statusFilter = ref<string | null>(null)
+
+  const {
+    collegeId,
+    grade,
+    classId,
+    colleges,
+    grades,
+    classes,
+    selectCollege,
+    selectGrade,
+    loading: collegesLoading,
+    gradesLoading,
+    classesLoading,
+  } = useClassFilters({ endpoint: () => '/admin/teaching-classes' })
 
   const pagination = reactive({
     page: 1,
     pageSize: 10,
     itemCount: 0,
-    showSizePicker: true,
-    pageSizes: [10, 20, 50],
     onChange: (page: number) => {
-      pagination.page = page;
-      fetchHomeworks();
+      pagination.page = page
+      void fetchHomeworks()
     },
     onUpdatePageSize: (pageSize: number) => {
-      pagination.pageSize = pageSize;
-      pagination.page = 1;
-      fetchHomeworks();
+      pagination.pageSize = pageSize
+      pagination.page = 1
+      void fetchHomeworks()
+    },
+  })
+
+  let listReqId = 0
+  const fetchHomeworks = async () => {
+    const req = ++listReqId
+    loading.value = true
+    error.value = ''
+    try {
+      const rows = await listActivities('homework', searchKeyword.value.trim(), pagination, {
+        collegeId: collegeId.value || undefined,
+        grade: grade.value || undefined,
+        classId: classId.value || undefined,
+        status: statusFilter.value || undefined,
+      })
+      if (req !== listReqId) return
+      tableData.value = rows
+    } catch (err) {
+      if (req === listReqId) {
+        error.value = (err as Error).message || '加载作业列表失败'
+      }
+    } finally {
+      if (req === listReqId) loading.value = false
     }
-  });
-
-  const fetchHomeworks = () => {
-    loading.value = true;
-    console.log('API Request: GET /api/admin/homework/list', {
-      page: pagination.page,
-      limit: pagination.pageSize,
-      keyword: searchKeyword.value
-    });
-
-    // Mock Data
-    setTimeout(() => {
-      const mockData = Array.from({ length: pagination.pageSize }, (_, i) => {
-        const id = (pagination.page - 1) * pagination.pageSize + i + 1;
-        const startTime = new Date();
-        startTime.setDate(startTime.getDate() + i);
-        const endTime = new Date(startTime);
-        endTime.setHours(endTime.getHours() + 48); // 2天后截止
-
-        const customTags = ['数据结构', '算法'];
-        
-        // 系统自动生成的截止日期标签
-        const deadlineTag = `截止: ${endTime.getMonth() + 1}-${endTime.getDate()}`;
-
-        // 标签生成逻辑
-        const tags = [];
-        tags.push({ name: deadlineTag, type: 'system' });
-        customTags.forEach(t => tags.push({ name: t, type: 'custom' }));
-
-        return {
-          id: id,
-          homeworkId: 1000 + id,
-          title: `数据结构作业 ${id}`,
-          startTime: formatFullTime(startTime),
-          endTime: formatFullTime(endTime),
-          source: '计算机学院',
-          author: 'TeacherWang',
-          status: i % 2 === 0, // true: active, false: disabled
-          tags: tags
-        };
-      });
-      
-      tableData.value = mockData;
-      pagination.itemCount = 100;
-      loading.value = false;
-    }, 500);
-  };
+  }
 
   const handleSearch = () => {
-    pagination.page = 1;
-    fetchHomeworks();
-  };
+    pagination.page = 1
+    fetchHomeworks()
+  }
 
-  const handleDelete = (row: any) => {
-    console.log('API Request: DELETE /api/admin/homework', { id: row.id });
-    message.success(`删除作业 ${row.title} 成功`);
-    fetchHomeworks();
-  };
+  const handleCollegeChange = (value: string | null) => {
+    selectCollege(value)
+    pagination.page = 1
+    fetchHomeworks()
+  }
 
-  const _handleToggleStatus = (row: any) => {
-    const newStatus = !row.status;
-    console.log('API Request: PUT /api/admin/homework/status', { id: row.id, status: newStatus });
-    row.status = newStatus;
-    message.success(`作业 ${row.title} 已${newStatus ? '激活' : '禁用'}`);
-  };
+  const handleGradeChange = (value: string | null) => {
+    selectGrade(value)
+    pagination.page = 1
+    fetchHomeworks()
+  }
+
+  const handleClassChange = (value: string | null) => {
+    classId.value = value
+    pagination.page = 1
+    fetchHomeworks()
+  }
+
+  const handleFilterChange = () => {
+    pagination.page = 1
+    fetchHomeworks()
+  }
+
+  const resetFilters = () => {
+    searchKeyword.value = ''
+    statusFilter.value = null
+    selectCollege(null)
+    pagination.page = 1
+    fetchHomeworks()
+  }
+
+  const handleDelete = (row: { id: number }) =>
+    load(loading, async () => {
+      await api('/admin/activities/' + row.id, undefined, 'DELETE')
+      message.success('已删除')
+      await fetchHomeworks()
+    })
+
+  const publicationButton = useActivityPublication('作业', loading, fetchHomeworks)
+
+  const resolveClassText = (row: { classNames?: string[]; class?: string }) => {
+    if (Array.isArray(row.classNames) && row.classNames.length > 0) {
+      return row.classNames.join('、')
+    }
+    return row.class || '公开 / 未指定'
+  }
 
   const columns: DataTableColumns<any> = [
     {
       title: '编号',
       key: 'homeworkId',
-      width: 100,
+      width: 78,
       render(row: any) {
-        return h('span', { style: 'color: #000' }, row.homeworkId);
-      }
+        return h('span', { class: 'oj-mono oj-tabular', style: 'color: var(--oj-text-primary);' }, row.homeworkId)
+      },
     },
     {
       title: '名称',
       key: 'title',
-      minWidth: 250,
+      minWidth: 220,
+      className: 'col-title',
+      ellipsis: { tooltip: true },
       render(row: any) {
         return h(
           'a',
           {
             href: `/homework/${row.homeworkId}`,
             target: '_blank',
-            style: 'color: #007BFF; text-decoration: none; cursor: pointer;',
+            class: 'homework-title-link',
             onClick: (e: Event) => {
-              e.preventDefault();
-              window.open(`/homework/${row.homeworkId}`, '_blank');
-            }
+              e.preventDefault()
+              window.open(`/homework/${row.homeworkId}`, '_blank')
+            },
           },
-          row.title
-        );
-      }
+          row.title,
+        )
+      },
     },
     {
-      title: '开始时间-结束时间',
+      title: '目标班级',
+      key: 'classIds',
+      width: 170,
+      className: 'col-secondary',
+      ellipsis: { tooltip: true },
+      render(row: any) {
+        return resolveClassText(row)
+      },
+    },
+    {
+      title: '起止时间',
       key: 'time',
-      width: 230,
+      width: 215,
       render(row) {
-        return h('div', { style: 'display: flex; flex-direction: column; font-size: 14px;' }, [
-          h('div', { style: 'display: flex; align-items: center;' }, [
-            h('span', { style: 'color: #999; margin-right: 4px; width: 40px; text-align: right;' }, 'begin: '),
-            h('span', { style: 'color: #333;' }, row.startTime) 
+        return h('div', { style: 'display: flex; flex-direction: column; gap: 2px; font-size: 12.5px;' }, [
+          h('div', { style: 'display: flex; align-items: center; gap: 4px;' }, [
+            h('span', { style: 'color: var(--oj-text-tertiary); width: 28px; flex-shrink: 0;' }, '开始'),
+            h('span', { class: 'oj-mono oj-tabular', style: 'color: var(--oj-text-secondary);' }, formatFullTime(row.startTime)),
           ]),
-          h('div', { style: 'display: flex; align-items: center;' }, [
-            h('span', { style: 'color: #999; margin-right: 4px; width: 40px; text-align: right;' }, 'end: '),
-            h('span', { style: 'color: #333;' }, row.endTime)
-          ])
-        ]);
-      }
+          h('div', { style: 'display: flex; align-items: center; gap: 4px;' }, [
+            h('span', { style: 'color: var(--oj-text-tertiary); width: 28px; flex-shrink: 0;' }, '截止'),
+            h('span', { class: 'oj-mono oj-tabular', style: 'color: var(--oj-text-secondary);' }, formatFullTime(row.endTime)),
+          ]),
+        ])
+      },
     },
     {
       title: '标签',
       key: 'tags',
-      width: 200,
+      width: 196,
       render(row: any) {
-        return h(NSpace, { size: 4 }, {
-          default: () => row.tags.map((tag: any) => 
-            h(NTag, {
-              size: 'small',
-              bordered: false,
-              style: {
-                backgroundColor: stringToColor(tag.name),
-                color: stringToTextColor(tag.name)
-              }
-            }, { default: () => tag.name })
-          )
-        });
-      }
+        const sorted = sortHomeworkTags(row.rule, row.tags)
+        const visible = sorted.slice(0, 3)
+        const hidden = sorted.slice(3)
+        return h(
+          NSpace,
+          { size: 4 },
+          {
+            default: () => [
+              ...visible.map((name) =>
+                h(
+                  NTag,
+                  { size: 'small', color: NEUTRAL_TAG_COLOR, style: NEUTRAL_TAG_STYLE },
+                  { default: () => name },
+                ),
+              ),
+              ...(hidden.length > 0
+                ? [
+                    h(
+                      NTooltip,
+                      { trigger: 'hover' },
+                      {
+                        trigger: () =>
+                          h(
+                            NTag,
+                            {
+                              size: 'small',
+                              color: NEUTRAL_TAG_COLOR,
+                              style: { ...NEUTRAL_TAG_STYLE, cursor: 'default' },
+                            },
+                            { default: () => `+${hidden.length}` },
+                          ),
+                        default: () => hidden.join(' / '),
+                      },
+                    ),
+                  ]
+                : []),
+            ],
+          },
+        )
+      },
     },
-    { title: '来源', key: 'source', width: 150 },
-    { 
-      title: '创建者', 
-      key: 'author', 
-      width: 150,
+    {
+      title: '来源',
+      key: 'source',
+      width: 140,
+      className: 'col-secondary',
+      ellipsis: { tooltip: true },
       render(row: any) {
-        return h('span', { style: 'color: #333' }, row.author);
-      }
+        return row.source || '—'
+      },
+    },
+    {
+      title: '创建者',
+      key: 'author',
+      width: 112,
+      className: 'col-secondary',
+      ellipsis: { tooltip: true },
+      render(row: any) {
+        return row.author || '—'
+      },
     },
     {
       title: '状态',
       key: 'status',
-      width: 80,
+      width: 86,
+      align: 'center',
       render(row: any) {
         return h(
           NTag,
-          { type: row.status ? 'success' : 'error', size: 'small' },
-          { default: () => (row.status ? '有效' : '禁用') }
-        );
-      }
+          { type: row.status ? 'success' : 'default', bordered: false, size: 'small' },
+          { default: () => (row.status ? '已发布' : '未发布') },
+        )
+      },
     },
     {
       title: '操作',
       key: 'actions',
-      width: 150,
+      width: 210,
       fixed: 'right' as const,
       render(row: any) {
-        return h(NSpace, {}, {
-          default: () => [
-            h(
-              NButton,
-              {
-                size: 'small',
-                type: 'primary',
-                onClick: () => router.push({ name: 'AdminHomeworkEdit', params: { id: row.id } })
-              },
-              { default: () => '编辑' }
-            ),
-            h(
-              NPopconfirm,
-              {
-                onPositiveClick: () => handleDelete(row)
-              },
-              {
-                trigger: () => h(
-                  NButton,
-                  {
-                    size: 'small',
-                    type: 'error'
-                  },
-                  { default: () => '删除' }
-                ),
-                default: () => '确定删除该作业吗？'
-              }
-            )
-          ]
-        });
-      }
-    }
-  ];
+        return h(
+          NSpace,
+          { size: 6 },
+          {
+            default: () => [
+              h(
+                NButton,
+                {
+                  size: 'tiny',
+                  type: 'primary',
+                  secondary: true,
+                  onClick: () => router.push({ name: 'AdminHomeworkEdit', params: { id: row.id } }),
+                },
+                { default: () => '编辑' },
+              ),
+              publicationButton(row),
+              h(
+                NPopconfirm,
+                {
+                  onPositiveClick: () => handleDelete(row),
+                },
+                {
+                  trigger: () =>
+                    h(
+                      NButton,
+                      {
+                        size: 'tiny',
+                        type: 'error',
+                        secondary: true,
+                      },
+                      { default: () => '删除' },
+                    ),
+                  default: () => '确定永久删除该作业吗？删除后无法恢复；若已有学生提交记录则无法删除，建议先撤下。',
+                },
+              ),
+            ],
+          },
+        )
+      },
+    },
+  ]
 
   return {
     loading,
+    error,
     tableData,
     pagination,
     columns,
     searchKeyword,
+    statusFilter,
+    collegeId,
+    grade,
+    classId,
+    colleges,
+    grades,
+    classes,
+    collegesLoading,
+    gradesLoading,
+    classesLoading,
     handleSearch,
-    fetchHomeworks
-  };
+    handleCollegeChange,
+    handleGradeChange,
+    handleClassChange,
+    handleFilterChange,
+    resetFilters,
+    fetchHomeworks,
+  }
 }
 
 // --- 作业表单逻辑（添加/编辑） ---
 export function useHomeworkForm() {
-  const router = useRouter();
-  const message = useMessage();
-  const loading = ref(false);
+  const router = useRouter()
+  const message = useMessage()
+  const loading = ref(false)
+  const hasLoaded = ref(false)
+  const loadError = ref('')
+  const loadErrorStatus = ref<'403' | '404' | '500'>('404')
 
-  const formValue = reactive({
+  const defaultFormValue = () => ({
     title: '',
     source: '',
     status: true,
+    rule: 'OI' as 'OI' | 'ACM',
+    rankPrivate: false,
     timeRange: null as [number, number] | null,
     tags: [] as string[],
     description: '',
     // 学生范围
     targetClassIds: [] as string[],
+    legacyClass: '',
+    accountNames: '',
     // 题目列表
-    problems: [] as any[]
-  });
+    problems: [] as any[],
+  })
 
-  // 学生选择相关状态
+  const formValue = reactive(defaultFormValue())
+
+  const allClasses = ref<TeachingClassGroup[]>([])
+  const classSearchKeyword = ref('')
+
+  // 学生选择相关状态（管理员或班级较多时使用）
   const studentSelectState = reactive({
     colleges: [] as OptionNode[],
     majors: [] as OptionNode[],
     classes: [] as OptionNode[],
-    
+
     filterCollegeId: null as string | null,
     filterMajorId: null as string | null,
-  });
+  })
 
-  // 存储所有加载过的班级信息，用于回显已选班级名称
-  const classMap = ref(new Map<string, string>());
+  const classMap = computed(() => {
+    const map = new Map<string, TeachingClassGroup>()
+    for (const g of allClasses.value) {
+      map.set(g.id, g)
+    }
+    return map
+  })
 
-  const selectedClassList = computed(() => {
-    return formValue.targetClassIds.map(id => ({
-      value: id,
-      label: classMap.value.get(id) || id // 如果找不到名称显示ID
-    }));
-  });
+  const selectedClassList = computed(() =>
+    formValue.targetClassIds.map((id) => {
+      const g = classMap.value.get(id)
+      return {
+        value: id,
+        label: g ? `${g.name}（${g.college} · ${g.grade}级）` : id,
+      }
+    }),
+  )
+
+  const filteredCascadeClasses = computed(() => {
+    const q = classSearchKeyword.value.trim().toLowerCase()
+    const base = studentSelectState.filterMajorId
+      ? studentSelectState.classes
+      : q
+        ? allClasses.value.map((g) => ({
+            value: g.id,
+            label: `${g.name}（${g.college} · ${g.grade}级）`,
+          }))
+        : []
+    if (!q) return base
+    return base.filter((opt) => opt.label.toLowerCase().includes(q))
+  })
 
   const handleRemoveClass = (id: string) => {
-    const index = formValue.targetClassIds.indexOf(id);
+    const index = formValue.targetClassIds.indexOf(id)
     if (index > -1) {
-      formValue.targetClassIds.splice(index, 1);
+      formValue.targetClassIds.splice(index, 1)
     }
-  };
+  }
 
-  // 题目输入
-  const problemInput = ref('');
+  const handleToggleAllClasses = (checked: boolean) => {
+    if (checked) {
+      formValue.targetClassIds = allClasses.value.map((g) => g.id)
+    } else {
+      formValue.targetClassIds = []
+    }
+  }
 
-  // --- 模拟 API ---
-  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const problemInput = ref('')
+
+  const nodes = (values: string[]) =>
+    Array.from(new Set(values), (value) => ({ value, label: value }))
 
   const fetchColleges = async () => {
-    await delay(200);
-    const data = [
-      { label: '计算机与信息工程学院', value: 'c1' },
-      { label: '电气工程学院', value: 'c2' },
-      { label: '机械工程学院', value: 'c3' },
-      { label: '外国语学院', value: 'c4' },
-      { label: '设计艺术学院', value: 'c5' }
-    ];
-    studentSelectState.colleges = data;
-  };
+    const groups = await api<TeachingClassGroup[]>('/admin/teaching-classes')
+    allClasses.value = groups
+    studentSelectState.colleges = Array.from(
+      new Map(
+        groups.map((g) => [g.collegeId, { value: g.collegeId, label: g.college }]),
+      ).values(),
+    )
+  }
 
-  const fetchMajors = async (collegeId: string | null) => {
-    if (!collegeId) {
-      studentSelectState.majors = [];
-      return;
+  const fetchMajors = (college: string | null) => {
+    studentSelectState.majors = nodes(
+      allClasses.value.filter((g) => g.collegeId === college).map((g) => g.grade),
+    )
+    studentSelectState.filterMajorId = null
+    studentSelectState.classes = []
+  }
+
+  const fetchClasses = (grade: string | null) => {
+    studentSelectState.classes = allClasses.value
+      .filter((g) => g.grade === grade && g.collegeId === studentSelectState.filterCollegeId)
+      .map((g) => ({ value: g.id, label: g.name }))
+  }
+
+  const handleAddProblem = () => addProblem(problemInput, formValue.problems, loading, true)
+
+  const handlePickProblems = (rows: Array<{ id: string; title: string; difficulty: number }>) => {
+    const added = addProblems(rows, formValue.problems, true)
+    if (added > 0) {
+      message.success(`已添加 ${added} 道题目`)
     }
-    await delay(200);
-    const prefix = collegeId === 'c1' ? '计算机' : '电气'; 
-    const data = [
-      { label: `${prefix}专业01`, value: `${collegeId}_m1` },
-      { label: `${prefix}专业02`, value: `${collegeId}_m2` },
-      { label: `${prefix}专业03`, value: `${collegeId}_m3` }
-    ];
-    studentSelectState.majors = data;
-    studentSelectState.filterMajorId = null;
-  };
-
-  const fetchClasses = async (majorId: string | null) => {
-    if (!majorId) {
-      studentSelectState.classes = [];
-      return;
-    }
-    await delay(200);
-    const data = Array.from({ length: 15 }).map((_, i) => ({
-      label: `22级${i + 1}班`,
-      value: `${majorId}_cl${i}`
-    }));
-    studentSelectState.classes = data;
-    
-    // 更新 classMap
-    data.forEach(c => {
-      classMap.value.set(c.value, c.label);
-    });
-  };
-
-  // --- 题目操作 ---
-  const handleAddProblem = () => {
-    if (!problemInput.value) return;
-    
-    loading.value = true;
-    console.log('API Request: GET /api/admin/problem/check', { pid: problemInput.value });
-    
-    // Mock check
-    setTimeout(() => {
-      const exists = Math.random() > 0.1; 
-      if (exists) {
-        if (formValue.problems.some(p => p.problemId === problemInput.value)) {
-          message.warning('题目已在列表中');
-          loading.value = false;
-          return;
-        }
-
-        const newProblem = {
-          id: problemInput.value, 
-          problemId: problemInput.value,
-          title: `Problem ${problemInput.value}`,
-          difficulty: ['Low', 'Mid', 'High'][Math.floor(Math.random() * 3)]
-        };
-        formValue.problems.push(newProblem);
-        problemInput.value = '';
-        message.success('添加成功');
-      } else {
-        message.error('题目不存在');
-      }
-      loading.value = false;
-    }, 300);
-  };
+  }
 
   const handleRemoveProblem = (index: number) => {
-    formValue.problems.splice(index, 1);
-  };
+    formValue.problems.splice(index, 1)
+  }
 
   const handleMoveUp = (index: number) => {
     if (index > 0) {
-      const temp = formValue.problems[index];
-      formValue.problems[index] = formValue.problems[index - 1];
-      formValue.problems[index - 1] = temp;
+      const temp = formValue.problems[index]
+      formValue.problems[index] = formValue.problems[index - 1]
+      formValue.problems[index - 1] = temp
     }
-  };
+  }
 
   const handleMoveDown = (index: number) => {
     if (index < formValue.problems.length - 1) {
-      const temp = formValue.problems[index];
-      formValue.problems[index] = formValue.problems[index + 1];
-      formValue.problems[index + 1] = temp;
+      const temp = formValue.problems[index]
+      formValue.problems[index] = formValue.problems[index + 1]
+      formValue.problems[index + 1] = temp
     }
-  };
+  }
 
-  // --- 提交 ---
-  const handleSubmit = (isEdit: boolean, id?: string) => {
-    if (!formValue.title) {
-      message.warning('请输入作业名称');
-      return;
+  const resetForm = () => {
+    Object.assign(formValue, defaultFormValue())
+    problemInput.value = ''
+    classSearchKeyword.value = ''
+    studentSelectState.filterCollegeId = null
+    studentSelectState.filterMajorId = null
+    studentSelectState.majors = []
+    studentSelectState.classes = []
+  }
+
+  const loadForCreate = async () => {
+    loading.value = true
+    loadError.value = ''
+    try {
+      await fetchColleges()
+      hasLoaded.value = true
+    } catch (err) {
+      message.error((err as Error).message || '加载班级目录失败')
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const loadForEdit = async (id: string) => {
+    loading.value = true
+    hasLoaded.value = false
+    loadError.value = ''
+    try {
+      const [, data] = await Promise.all([fetchColleges(), readActivity(id)])
+      Object.assign(formValue, defaultFormValue(), data)
+      hasLoaded.value = true
+    } catch (err) {
+      const status = (err as { status?: number })?.status
+      loadErrorStatus.value = status === 404 ? '404' : status === 403 || status === 401 ? '403' : '500'
+      loadError.value = (err as Error).message || '无法加载该作业'
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const handleSubmit = async (isEdit: boolean, id?: string): Promise<boolean> => {
+    if (loading.value) return false
+    if (!formValue.title.trim()) {
+      message.warning('请输入作业名称')
+      return false
     }
     if (!formValue.timeRange) {
-      message.warning('请选择作业时间');
-      return;
+      message.warning('请选择作业起止时间')
+      return false
     }
-    if (formValue.targetClassIds.length === 0) {
-      message.warning('请至少选择一个班级');
-      return;
+    if (formValue.timeRange[1] <= formValue.timeRange[0]) {
+      message.warning('截止时间必须晚于开始时间')
+      return false
     }
-    
-    loading.value = true;
-    const api = isEdit ? `/api/admin/homework/${id}` : '/api/admin/homework';
-    const method = isEdit ? 'PUT' : 'POST';
-    
-    const payload = {
-      ...formValue,
-      startTime: formValue.timeRange[0],
-      endTime: formValue.timeRange[1]
-    };
+    if (formValue.problems.length === 0) {
+      message.warning('请至少添加一道作业题目')
+      return false
+    }
+    if (isEdit && !id) {
+      message.error('缺少作业编号')
+      return false
+    }
+    loading.value = true
+    try {
+      await saveActivity('homework', formValue, isEdit ? id : undefined)
+      message.success(isEdit ? '已保存修改' : '作业已创建')
+      return true
+    } catch (err) {
+      message.error((err as Error).message || '保存失败')
+      return false
+    } finally {
+      loading.value = false
+    }
+  }
 
-    console.log(`API Request: ${method} ${api}`, payload);
-
-    setTimeout(() => {
-      message.success(isEdit ? '更新成功' : '创建成功');
-      loading.value = false;
-      router.push({ name: 'AdminHomeworkList' });
-    }, 500);
-  };
-
-  // --- 加载数据 (编辑模式) ---
-  const loadData = (id: string) => {
-    loading.value = true;
-    console.log(`API Request: GET /api/admin/homework/${id}`);
-    
-    setTimeout(() => {
-      const now = Date.now();
-      formValue.title = `数据结构作业 ${id}`;
-      formValue.source = '计算机学院';
-      formValue.status = true;
-      formValue.timeRange = [now, now + 3600 * 1000 * 48];
-      formValue.tags = ['数据结构', '链表'];
-      formValue.description = '# 作业描述\n\n完成以下题目。';
-      formValue.targetClassIds = ['c1_m1_cl0', 'c1_m1_cl1']; // Mock selected classes
-      formValue.problems = [
-        { id: 1, problemId: '1001', title: 'A+B Problem', difficulty: 'Low' },
-        { id: 2, problemId: '1002', title: 'Matrix', difficulty: 'Mid' }
-      ];
-      
-      // 模拟回显班级名称
-      classMap.value.set('c1_m1_cl0', '22级1班');
-      classMap.value.set('c1_m1_cl1', '22级2班');
-
-      // 为了回显，可能需要预加载一些学院/专业数据，这里简化处理，假设用户重新选择或只显示ID
-      // 在实际应用中，可能需要根据 selectedClassIds 反推并加载选项，或者后端直接返回详细信息
-      fetchColleges(); 
-
-      loading.value = false;
-    }, 500);
-  };
+  const goToList = () => router.push('/admin/homework/list')
 
   return {
     formValue,
+    allClasses,
+    classSearchKeyword,
     studentSelectState,
+    filteredCascadeClasses,
     selectedClassList,
     problemInput,
     loading,
+    hasLoaded,
+    loadError,
+    loadErrorStatus,
     fetchColleges,
     fetchMajors,
     fetchClasses,
     handleRemoveClass,
+    handleToggleAllClasses,
     handleAddProblem,
+    handlePickProblems,
     handleRemoveProblem,
     handleMoveUp,
     handleMoveDown,
+    resetForm,
+    loadForCreate,
+    loadForEdit,
     handleSubmit,
-    loadData
-  };
+    goToList,
+  }
 }

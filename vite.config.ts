@@ -8,36 +8,53 @@ import AutoImport from 'unplugin-auto-import/vite'
 import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 import Components from 'unplugin-vue-components/vite'
 
-const repo = process.env.GITHUB_REPOSITORY?.split('/')[1]                                                                     
-const isGhPages = process.env.GITHUB_ACTIONS === 'true' 
-
 // https://vite.dev/config/
 export default defineConfig({
-  base: isGhPages && repo ? `/${repo}/` : '/',
+  base: '/',
+  server: { proxy: { '/api': 'http://127.0.0.1:8080' } },
   plugins: [
     vue(),
-    vueDevTools(),
+    process.env.VITE_DEVTOOLS === '1' && vueDevTools(),
     vueSetupExtend(),
     AutoImport({
       imports: [
         'vue',
         {
-          'naive-ui': [
-            'useDialog',
-            'useMessage',
-            'useNotification',
-            'useLoadingBar'
-          ]
-        }
-      ]
+          'naive-ui': ['useDialog', 'useMessage', 'useNotification', 'useLoadingBar'],
+        },
+      ],
     }),
     Components({
-      resolvers: [NaiveUiResolver()]
+      resolvers: [NaiveUiResolver()],
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('echarts') || id.includes('zrender') || id.includes('vue-echarts')) {
+            return 'vendor-echarts'
+          }
+          if (id.includes('@codemirror') || id.includes('codemirror') || id.includes('@lezer')) {
+            return 'vendor-codemirror'
+          }
+          if (id.includes('katex')) return 'vendor-katex'
+          if (id.includes('@kangc/v-md-editor')) return 'vendor-markdown'
+          if (id.includes('highlight.js')) return 'vendor-hljs'
+          if (id.includes('naive-ui') || id.includes('vueuc') || id.includes('seemly')) {
+            return 'vendor-naive'
+          }
+          if (id.includes('vue-router') || id.includes('pinia') || id.includes('@vue')) {
+            return 'vendor-vue'
+          }
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
 })

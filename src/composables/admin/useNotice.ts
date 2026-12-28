@@ -1,406 +1,294 @@
-import { ref, reactive } from 'vue';
-import { useMessage } from 'naive-ui';
-import { formatFullTime } from '@/composables/useTime';
+import { api, allPages, confirmAction, loadData } from '@/utils/api'
+import type { User, Post } from '@/utils/dto'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { useClassFilters } from '@/composables/oj/useClassFilters'
+import { useMessage } from 'naive-ui'
+import { formatFullTime } from '@/composables/useTime'
 
 // 类型定义
-export type NoticeType = 'SYSTEM' | 'URGENT' | 'ACTIVITY' | 'ACADEMIC';
-export type TargetMode = 
-  | 'BROADCAST_ROLE'    
-  | 'BROADCAST_COLLEGE' 
-  | 'BROADCAST_MAJOR'   
-  | 'BROADCAST_CLASS'   
-  | 'SPECIFIC_USER';    
+export type NoticeType = 'SYSTEM' | 'URGENT' | 'ACTIVITY' | 'ACADEMIC'
+export type TargetMode =
+  'BROADCAST_ROLE' | 'BROADCAST_COLLEGE' | 'BROADCAST_MAJOR' | 'BROADCAST_CLASS' | 'SPECIFIC_USER'
 
-export type UserRole = 'STUDENT' | 'TA' | 'TEACHER' | 'ADMIN';
-
-export interface OptionNode {
-  label: string;
-  value: string;
-  disabled?: boolean;
-}
+export type UserRole = 'STUDENT' | 'TA' | 'TEACHER' | 'ADMIN'
 
 export interface UserNode {
-  id: string;
-  name: string;
-  role: UserRole;
-  label: string;
-  value: string;
+  id: string
+  name: string
+  role: UserRole
+  label: string
+  value: string
 }
 
 export interface SystemNotice {
-  id: string;
-  title: string;
-  type: NoticeType;
-  content: string;
-  targetMode: TargetMode;
-  targetSummary: string; // 目标对象摘要
-  publisher: string;
-  publishTime: number;
-  targetDetailList?: string[]; // 目标对象完整列表
+  id: string
+  title: string
+  type: NoticeType
+  content: string
+  targetMode: TargetMode
+  targetSummary: string
+  publisher: string
+  publishTime: number
+  delivered?: number
+  readCount?: number
+  targetDetailList?: string[]
+}
+
+export const NOTICE_TYPE_LABEL: Record<NoticeType, string> = {
+  SYSTEM: '系统通知',
+  URGENT: '紧急通知',
+  ACTIVITY: '活动通知',
+  ACADEMIC: '教务通知',
 }
 
 export function useNotice() {
-  const message = useMessage();
-  const loading = ref(false);
-  
-  // 模态框状态
-  const showModal = ref(false);
-  const showDetailModal = ref(false);
-  const showStudentModal = ref(false);
-  const showStaffModal = ref(false);
+  const message = useMessage()
+  const loading = ref(false)
+  const error = ref('')
 
-  //TODO: 从后端获取数据
-  // Mock
-  const noticeList = ref<SystemNotice[]>([
-    {
-      id: '1',
-      title: '关于端午节放假的通知',
-      type: 'SYSTEM',
-      content: '# 放假通知\n\n全体师生...',
-      targetMode: 'BROADCAST_ROLE',
-      targetSummary: '角色: 学生, 教师',
-      publisher: 'Admin',
-      publishTime: Date.now() - 86400000,
-      targetDetailList: ['全体学生', '全体教师']
+  const showModal = ref(false)
+  const showDetailModal = ref(false)
+  const showStudentModal = ref(false)
+  const showStaffModal = ref(false)
+
+  const noticeList = ref<SystemNotice[]>([])
+  const refresh = async () => {
+    error.value = ''
+    try {
+      const rows = await allPages<Post>('/posts', { kind: 'notice', manage: 1 })
+      noticeList.value = rows.map((p) => ({
+        id: String(p.id),
+        title: p.title,
+        type: (p.category || 'SYSTEM') as NoticeType,
+        content: p.body,
+        targetMode: 'SPECIFIC_USER',
+        targetSummary: p.recipient ? 'UID ' + p.recipient : p.delivered ? '已送达 ' + p.delivered + ' 人' : '站内通知',
+        publisher: p.author,
+        publishTime: p.created * 1000,
+        delivered: p.delivered ?? 0,
+        readCount: p.readCount ?? 0,
+      }))
+    } catch (err) {
+      error.value = (err as Error).message || '加载通知列表失败'
     }
-  ]);
+  }
+  loadData(loading, refresh)
 
-  // 表单数据
   const formModel = reactive({
     title: '',
     type: 'SYSTEM' as NoticeType,
     content: '',
     targetMode: 'BROADCAST_ROLE' as TargetMode,
     selectedRoles: [] as UserRole[],
-    selectedSpecificUsers: [] as UserNode[] 
-  });
+    selectedSpecificUsers: [] as UserNode[],
+  })
 
-  const currentDetail = ref<SystemNotice | null>(null);
+  const currentDetail = ref<SystemNotice | null>(null)
 
-  // --- 广播模式筛选状态 ---
   const broadcastState = reactive({
-    colleges: [] as OptionNode[],
-    majors: [] as OptionNode[], 
-    classes: [] as OptionNode[], 
-    
-    selectedCollegeIds: [] as string[], 
-    filterCollegeId: null as string | null, 
-    selectedMajorIds: [] as string[],       
-    filterMajorId: null as string | null,   
-    selectedClassIds: [] as string[]        
-  });
+    ...useClassFilters(
+      () =>
+        showModal.value &&
+        ['BROADCAST_COLLEGE', 'BROADCAST_MAJOR', 'BROADCAST_CLASS'].includes(formModel.targetMode),
+    ),
+    selectedCollegeIds: [] as string[],
+    selectedMajorIds: [] as string[],
+    selectedClassIds: [] as string[],
+  })
 
-  // --- 教职工选择状态 ---
-  const staffState = reactive({
-    activeTab: 'TEACHER' as 'TEACHER' | 'TA' | 'ADMIN',
-    keyword: '',
-    teachersList: [] as UserNode[],
-    tasList: [] as UserNode[],
-    adminsList: [] as UserNode[],
-    tempSelectedTeachers: [] as string[],
-    tempSelectedTAs: [] as string[],
-    tempSelectedAdmins: [] as string[],
-  });
+  // Clear hidden broadcast targets when their parent filter changes.
+  watch(() => broadcastState.collegeId, () => {
+    broadcastState.selectedMajorIds = []
+    broadcastState.selectedClassIds = []
+  })
+  watch(() => broadcastState.grade, () => {
+    broadcastState.selectedClassIds = []
+  })
 
-  // --- 学生筛选状态 ---
   const studentState = reactive({
-    college: null,
-    major: null,
-    classId: null,
-    colleges: [] as OptionNode[],
-    majors: [] as OptionNode[],
-    classes: [] as OptionNode[],
-    students: [] as UserNode[], 
-    tempSelectedIds: [] as string[] 
-  });
-  const studentTransferOptions = ref<UserNode[]>([]);
+    ...useClassFilters(() => showStudentModal.value),
+    tempSelectedIds: [] as string[],
+  })
+  const staffState = reactive({
+    activeTab: 'TEACHER' as Exclude<UserRole, 'STUDENT'>,
+    keyword: '',
+    tempSelectedIds: [] as string[],
+  })
 
-  //TODO: 替换真实api
-
-  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-  const fetchColleges = async () => {
-    await delay(200);
-    const data = [
-      { label: '计算机与信息工程学院', value: 'c1' },
-      { label: '电气工程学院', value: 'c2' },
-      { label: '机械工程学院', value: 'c3' },
-      { label: '外国语学院', value: 'c4' },
-      { label: '设计艺术学院', value: 'c5' }
-    ];
-    broadcastState.colleges = data;
-    studentState.colleges = data;
-  };
-
-  const fetchMajors = async (collegeId: string | null, target: 'BROADCAST' | 'STUDENT') => {
-    if (!collegeId) {
-      if (target === 'BROADCAST') broadcastState.majors = [];
-      else studentState.majors = [];
-      return;
+  // Each picker loads independently of the class cascade and the publish form.
+  const recipients = shallowRef<User[]>([])
+  const recipientsLoading = ref(false)
+  const recipientsError = ref('')
+  let requestId = 0
+  const loadRecipients = async () => {
+    const id = ++requestId
+    const staff = showStaffModal.value
+    recipients.value = []
+    recipientsLoading.value = true
+    recipientsError.value = ''
+    try {
+      const rows = await allPages<User>('/admin/users', {
+        state: 'active',
+        scope: 'site',
+        ...(staff ? { staff: 1 } : {}),
+      })
+      if (id !== requestId) return
+      recipients.value = rows.filter((u) =>
+        staff ? ['TEACHER', 'TA', 'ADMIN'].includes(u.role) : u.role === 'STUDENT',
+      )
+    } catch (err) {
+      if (id === requestId) recipientsError.value = (err as Error).message || '加载收件人失败'
+    } finally {
+      if (id === requestId) recipientsLoading.value = false
     }
-    await delay(200);
-    const prefix = collegeId === 'c1' ? '计算机' : '电气'; 
-    const data = [
-      { label: `${prefix}专业01`, value: `${collegeId}_m1` },
-      { label: `${prefix}专业02`, value: `${collegeId}_m2` },
-      { label: `${prefix}专业03`, value: `${collegeId}_m3` }
-    ];
-    
-    if (target === 'BROADCAST') {
-      broadcastState.majors = data;
-      broadcastState.selectedMajorIds = []; 
-      broadcastState.filterMajorId = null;
-    } else {
-      studentState.majors = data;
-      studentState.major = null;
-    }
-  };
+  }
 
-  const fetchClasses = async (majorId: string | null, target: 'BROADCAST' | 'STUDENT') => {
-    if (!majorId) {
-      if (target === 'BROADCAST') broadcastState.classes = [];
-      else studentState.classes = [];
-      return;
-    }
-    await delay(200);
-    const data = Array.from({ length: 15 }).map((_, i) => ({
-      label: `22级${i + 1}班`,
-      value: `${majorId}_cl${i}`
-    }));
-    
-    if (target === 'BROADCAST') {
-      broadcastState.classes = data;
-      broadcastState.selectedClassIds = [];
-    } else {
-      studentState.classes = data;
-      studentState.classId = null;
-    }
-  };
+  const node = (u: User): UserNode => ({
+    value: String(u.id),
+    label: (u.name || u.username) + ' (' + u.username + ')',
+    name: u.name || u.username,
+    id: String(u.id),
+    role: u.role as UserRole,
+  })
 
-  const fetchStudents = async () => {
-    if (!studentState.classId) return;
-    await delay(200);
-    const list = Array.from({ length: 20 }).map((_, i) => ({
-      id: `stu_${studentState.classId}_${i}`,
-      name: `学生${i + 1}`,
-      role: 'STUDENT' as UserRole,
-      label: `学生${i + 1}`,
-      value: `stu_${studentState.classId}_${i}`
-    }));
-    
-    // 合并 Options 以便回显
-    const merged = new Map(studentTransferOptions.value.map(i => [i.value, i]));
-    list.forEach(i => merged.set(i.value, i));
-    studentTransferOptions.value = Array.from(merged.values());
-    
-    studentState.students = list;
-  };
+  // The transfer needs selected options from other classes to render the right pane.
+  const studentTransferOptions = computed(() => {
+    const { collegeId, grade, classId, tempSelectedIds } = studentState
+    const selected = new Set(tempSelectedIds)
+    return recipients.value
+      .filter((u) => selected.has(String(u.id)) || (
+        (!collegeId || u.extra?.collegeId === collegeId) &&
+        (!grade || u.extra?.grade === grade) &&
+        (!classId || u.extra?.classId === classId)
+      ))
+      .map(node)
+  })
 
-  const fetchStaffList = async () => {
-    const role = staffState.activeTab;
-    const keyword = staffState.keyword;
-    await delay(200);
-    const list = Array.from({ length: 15 }).map((_, i) => ({
-      id: `${role}_${i}`,
-      name: `${role}_${i + 1}`,
-      role: role as UserRole,
-      label: `${role}_${i + 1}`,
-      value: `${role}_${i}`
-    })).filter(u => u.name.includes(keyword));
-    
-    if (role === 'TEACHER') staffState.teachersList = list;
-    else if (role === 'TA') staffState.tasList = list;
-    else staffState.adminsList = list;
-  };
-
-  // ================= Actions =================
+  const staffOptions = computed(() => {
+    const keyword = staffState.keyword.trim().toLowerCase()
+    return recipients.value
+      .filter((u) => u.role === staffState.activeTab &&
+        (!keyword || `${u.name} ${u.username}`.toLowerCase().includes(keyword)))
+      .map(node)
+  })
 
   const openCreateModal = () => {
-    formModel.title = '';
-    formModel.content = '';
-    formModel.type = 'SYSTEM';
-    formModel.targetMode = 'BROADCAST_ROLE';
-    formModel.selectedRoles = [];
-    formModel.selectedSpecificUsers = [];
-    
-    // 重置广播状态
-    broadcastState.selectedCollegeIds = [];
-    broadcastState.selectedMajorIds = [];
-    broadcastState.selectedClassIds = [];
-    broadcastState.filterCollegeId = null;
-    broadcastState.filterMajorId = null;
-
-    fetchColleges();
-    showModal.value = true;
-  };
+    formModel.title = ''
+    formModel.content = ''
+    formModel.type = 'SYSTEM'
+    formModel.targetMode = 'BROADCAST_ROLE'
+    formModel.selectedRoles = []
+    formModel.selectedSpecificUsers = []
+    broadcastState.selectedCollegeIds = []
+    broadcastState.selectedMajorIds = []
+    broadcastState.selectedClassIds = []
+    broadcastState.selectCollege(null)
+    showModal.value = true
+  }
 
   const openStudentModal = () => {
-    studentState.college = null;
-    studentState.major = null;
-    studentState.classId = null;
-    studentState.students = [];
-    const currentStudents = formModel.selectedSpecificUsers.filter(u => u.role === 'STUDENT');
-    studentState.tempSelectedIds = currentStudents.map(u => u.value);
-    studentTransferOptions.value = [...currentStudents];
-    showStudentModal.value = true;
-  };
+    studentState.selectCollege(null)
+    studentState.tempSelectedIds = formModel.selectedSpecificUsers
+      .filter((u) => u.role === 'STUDENT')
+      .map((u) => u.value)
+    showStudentModal.value = true
+    void loadRecipients()
+  }
 
   const openStaffModal = () => {
-    staffState.activeTab = 'TEACHER';
-    staffState.keyword = '';
-    staffState.tempSelectedTeachers = formModel.selectedSpecificUsers.filter(u => u.role === 'TEACHER').map(u => u.value);
-    staffState.tempSelectedTAs = formModel.selectedSpecificUsers.filter(u => u.role === 'TA').map(u => u.value);
-    staffState.tempSelectedAdmins = formModel.selectedSpecificUsers.filter(u => u.role === 'ADMIN').map(u => u.value);
-    fetchStaffList();
-    showStaffModal.value = true;
-  };
+    staffState.activeTab = 'TEACHER'
+    staffState.keyword = ''
+    staffState.tempSelectedIds = formModel.selectedSpecificUsers
+      .filter((u) => u.role !== 'STUDENT')
+      .map((u) => u.value)
+    showStaffModal.value = true
+    void loadRecipients()
+  }
 
-  const confirmAddStudents = () => {
-    const selectedNodes = studentTransferOptions.value.filter(u => studentState.tempSelectedIds.includes(u.value));
-    const others = formModel.selectedSpecificUsers.filter(u => u.role !== 'STUDENT');
-    formModel.selectedSpecificUsers = [...others, ...selectedNodes];
-    showStudentModal.value = false;
-  };
-
-  const confirmAddStaff = () => {
-    const _teachers = staffState.teachersList.filter(u => staffState.tempSelectedTeachers.includes(u.value));
-    const _tas = staffState.tasList.filter(u => staffState.tempSelectedTAs.includes(u.value));
-    const _admins = staffState.adminsList.filter(u => staffState.tempSelectedAdmins.includes(u.value));
-    
-    const preserveSelected = (currentList: UserNode[], tempIds: string[], role: UserRole) => {
-      const selectedInList = currentList.filter(u => tempIds.includes(u.value));
-      const prevSelected = formModel.selectedSpecificUsers.filter(
-        u => u.role === role && tempIds.includes(u.value) && !currentList.find(c => c.value === u.value)
-      );
-      return [...selectedInList, ...prevSelected];
-    };
-
-    const newTeachers = preserveSelected(staffState.teachersList, staffState.tempSelectedTeachers, 'TEACHER');
-    const newTAs = preserveSelected(staffState.tasList, staffState.tempSelectedTAs, 'TA');
-    const newAdmins = preserveSelected(staffState.adminsList, staffState.tempSelectedAdmins, 'ADMIN');
-
-    const students = formModel.selectedSpecificUsers.filter(u => u.role === 'STUDENT');
-    formModel.selectedSpecificUsers = [...students, ...newTeachers, ...newTAs, ...newAdmins];
-    showStaffModal.value = false;
-  };
+  const confirmRecipients = () => {
+    if (recipientsLoading.value || recipientsError.value) return
+    const staff = showStaffModal.value
+    const ids = new Set(staff ? staffState.tempSelectedIds : studentState.tempSelectedIds)
+    // Resolve against the full picker list, including other tabs and hidden search results.
+    const selected = recipients.value.filter((u) => ids.has(String(u.id))).map(node)
+    const other = formModel.selectedSpecificUsers.filter((u) =>
+      staff ? u.role === 'STUDENT' : u.role !== 'STUDENT',
+    )
+    formModel.selectedSpecificUsers = [...other, ...selected]
+    showStudentModal.value = false
+    showStaffModal.value = false
+  }
 
   const removeUserTag = (index: number) => {
-    formModel.selectedSpecificUsers.splice(index, 1);
-  };
+    formModel.selectedSpecificUsers.splice(index, 1)
+  }
 
-  // --- 辅助函数：根据ID列表获取名称列表 ---
-  const getNamesByIds = (ids: string[], source: OptionNode[]) => {
-    return source.filter(item => ids.includes(item.value)).map(item => item.label);
-  };
+  const deleteNotice = (row: SystemNotice) =>
+    confirmAction('删除通知', `确定删除「${row.title}」吗？删除后收件箱将不再显示该通知。`, () =>
+      loadData(loading, async () => {
+        await api('/posts/' + row.id, undefined, 'DELETE')
+        await refresh()
+      }),
+    )
 
-  const generateSummary = (names: string[], suffix: string) => {
-    const count = names.length;
-    const preview = names.slice(0, 3).join(', '); // 只展示前3个名字
-    return count > 3 ? `${preview} 等 ${count} ${suffix}` : `${preview} (${count} ${suffix})`;
-  };
-
-  // --- 提交表单 ---
-  const handleSubmit = async () => {
-    if (!formModel.title || !formModel.content) {
-      message.warning('请填写标题和内容');
-      return;
-    }
-
-    let summary = '';
-    let detailList: string[] = []; // 完整名单
-    let valid = false;
-
-    switch (formModel.targetMode) {
-      case 'BROADCAST_ROLE':
-        if (formModel.selectedRoles.length > 0) {
-          const roleMap: Record<string, string> = { STUDENT: '学生', TEACHER: '教师', TA: '助教', ADMIN: '管理员' };
-          const names = formModel.selectedRoles.map(r => roleMap[r]);
-          summary = `角色广播: ${names.join(', ')}`;
-          detailList = names.map(n => `全体${n}`);
-          valid = true;
-        }
-        break;
-
-      case 'BROADCAST_COLLEGE':
-        if (broadcastState.selectedCollegeIds.length > 0) {
-          const names = getNamesByIds(broadcastState.selectedCollegeIds, broadcastState.colleges);
-          summary = `学院: ${generateSummary(names, '个学院')}`;
-          detailList = names;
-          valid = true;
-        }
-        break;
-
-      case 'BROADCAST_MAJOR':
-        if (broadcastState.selectedMajorIds.length > 0) {
-          const names = getNamesByIds(broadcastState.selectedMajorIds, broadcastState.majors);
-          summary = `专业: ${generateSummary(names, '个专业')}`;
-          detailList = names;
-          valid = true;
-        }
-        break;
-
-      case 'BROADCAST_CLASS':
-        if (broadcastState.selectedClassIds.length > 0) {
-          const names = getNamesByIds(broadcastState.selectedClassIds, broadcastState.classes);
-          summary = `班级: ${generateSummary(names, '个班级')}`;
-          detailList = names;
-          valid = true;
-        }
-        break;
-
-      case 'SPECIFIC_USER':
-        if (formModel.selectedSpecificUsers.length > 0) {
-          const names = formModel.selectedSpecificUsers.map(u => u.name);
-          summary = `特定用户: ${generateSummary(names, '人')}`;
-          detailList = formModel.selectedSpecificUsers.map(u => `${u.name} (${u.role})`);
-          valid = true;
-        }
-        break;
-    }
-
-    if (!valid) {
-      message.warning('请至少选择一个发送对象');
-      return;
-    }
-
-    //TODO: 使用真实api
-    loading.value = true;
-    await delay(600); // 模拟提交延迟
-
-    const newNotice: SystemNotice = {
-      id: Date.now().toString(),
-      title: formModel.title,
-      type: formModel.type,
-      content: formModel.content,
-      targetMode: formModel.targetMode,
-      targetSummary: summary,
-      targetDetailList: detailList, // 存入完整名单
-      publisher: 'Admin',
-      publishTime: Date.now()
-    };
-
-    noticeList.value.unshift(newNotice);
-    message.success('发布成功');
-    showModal.value = false;
-    loading.value = false;
-  };
+  const handleSubmit = () =>
+    loadData(loading, async () => {
+      const targets = {
+        BROADCAST_ROLE: { roles: formModel.selectedRoles },
+        BROADCAST_COLLEGE: { collegeIDs: broadcastState.selectedCollegeIds },
+        BROADCAST_MAJOR: {
+          collegeID: broadcastState.collegeId || '',
+          grades: broadcastState.selectedMajorIds,
+        },
+        BROADCAST_CLASS: { classIDs: broadcastState.selectedClassIds },
+        SPECIFIC_USER: { recipients: formModel.selectedSpecificUsers.map((u) => Number(u.id)) },
+      }
+      const sent = await api<{ count: number }>('/admin/notices', {
+        title: formModel.title,
+        body: formModel.content,
+        category: formModel.type,
+        ...targets[formModel.targetMode],
+      })
+      message.success('已向 ' + sent.count + ' 人发送站内通知')
+      showModal.value = false
+      await refresh()
+    })
 
   const openDetailModal = (row: SystemNotice) => {
-    currentDetail.value = row;
+    currentDetail.value = row
     if (!row.targetDetailList) {
-      currentDetail.value.targetDetailList = [row.targetSummary];
+      currentDetail.value.targetDetailList = [row.targetSummary]
     }
-    showDetailModal.value = true;
-  };
+    showDetailModal.value = true
+  }
 
   return {
-    loading, showModal, showDetailModal, showStudentModal, showStaffModal,
-    noticeList, formModel, broadcastState, studentState, staffState, studentTransferOptions,
+    loading,
+    error,
+    refresh,
+    showModal,
+    showDetailModal,
+    showStudentModal,
+    showStaffModal,
+    noticeList,
+    formModel,
+    broadcastState,
+    studentState,
+    staffState,
+    studentTransferOptions,
     currentDetail,
-    
-    fetchColleges, fetchMajors, fetchClasses, fetchStudents, fetchStaffList,
-    openCreateModal, openStudentModal, openStaffModal,
-    confirmAddStudents, confirmAddStaff, removeUserTag,
-    handleSubmit, openDetailModal, formatFullTime
-  };
+    staffOptions,
+    recipientsLoading,
+    recipientsError,
+    loadRecipients,
+    openCreateModal,
+    openStudentModal,
+    openStaffModal,
+    confirmRecipients,
+    removeUserTag,
+    deleteNotice,
+    handleSubmit,
+    openDetailModal,
+    formatFullTime,
+  }
 }

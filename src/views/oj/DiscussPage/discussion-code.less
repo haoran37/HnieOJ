@@ -1,0 +1,45 @@
+// The Markdown theme supplies light-only syntax colours, including the line-number gutter.
+.discussion-code() {
+  :deep(.github-markdown-body) {
+    .v-md-pre-wrapper {
+      background: var(--oj-bg-code);
+
+      &.line-numbers-mode::after {
+        background: var(--oj-bg-muted);
+        border-color: var(--oj-border-color);
+      }
+
+      .line-numbers-wrapper,
+      .hljs-comment,
+      .hljs-quote {
+        color: var(--oj-text-secondary);
+      }
+
+      pre code,
+      code span {
+        color: var(--oj-text-primary);
+      }
+
+      code .hljs-keyword,
+      code .hljs-selector-tag {
+        color: var(--oj-diff-hard-text);
+      }
+
+      code .hljs-built_in,
+      code .hljs-title,
+      code .hljs-type {
+        color: var(--oj-diff-easy-text);
+      }
+
+      code .hljs-string,
+      code .hljs-meta {
+        color: var(--oj-diff-entry-text);
+      }
+
+      code .hljs-number,
+      code .hljs-literal {
+        color: var(--oj-diff-medium-text);
+      }
+    }
+  }
+}

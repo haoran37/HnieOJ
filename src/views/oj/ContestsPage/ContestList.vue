@@ -1,62 +1,57 @@
 <template>
   <div class="contests-page-container">
-    
-    <div class="filter-header">
-      <div 
-        class="filter-card internal" 
+    <div class="filter-header" role="tablist" aria-label="比赛分类">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === 'INTERNAL'"
+        class="filter-card internal"
         :class="{ active: activeTab === 'INTERNAL' }"
-        role="button"
-        tabindex="0"
-        @click="handleTabChange('INTERNAL')"
-        @keydown.enter="handleTabChange('INTERNAL')"
-        @keydown.space.prevent="handleTabChange('INTERNAL')"
+        @click="selectTab('INTERNAL')"
       >
         <div class="icon-box"><n-icon :component="SchoolIcon" /></div>
         <div class="text-box">
           <div class="title">校内比赛</div>
           <div class="desc">Official Contest</div>
         </div>
-        <div class="bg-shape"></div>
-      </div>
+      </button>
 
-      <div 
-        class="filter-card external" 
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === 'EXTERNAL'"
+        class="filter-card external"
         :class="{ active: activeTab === 'EXTERNAL' }"
-        role="button"
-        tabindex="0"
-        @click="handleTabChange('EXTERNAL')"
-        @keydown.enter="handleTabChange('EXTERNAL')"
-        @keydown.space.prevent="handleTabChange('EXTERNAL')"
+        @click="selectTab('EXTERNAL')"
       >
         <div class="icon-box"><n-icon :component="PlanetIcon" /></div>
         <div class="text-box">
           <div class="title">校外比赛</div>
           <div class="desc">External OJ</div>
         </div>
-        <div class="bg-shape"></div>
-      </div>
+      </button>
 
-      <div 
-        class="filter-card user" 
-        :class="{ active: activeTab === 'USER' }"
-        role="button"
-        tabindex="0"
-        @click="handleTabChange('USER')"
-        @keydown.enter="handleTabChange('USER')"
-        @keydown.space.prevent="handleTabChange('USER')"
+      <button
+        type="button"
+        role="tab"
+        aria-selected="false"
+        class="filter-card user"
+        disabled
       >
         <div class="icon-box"><n-icon :component="PersonIcon" /></div>
         <div class="text-box">
           <div class="title">自主创建赛</div>
-          <div class="desc">User Created</div>
+          <div class="desc">暂未开放</div>
         </div>
-        <div class="bg-shape"></div>
-      </div>
+      </button>
     </div>
 
-    <div class="list-wrapper">
+    <div class="list-wrapper oj-paginated-shell">
       <n-spin :show="loading">
-        <div class="contest-grid">
+        <div
+          class="contest-grid oj-paginated-body"
+          :style="gridMinHeight ? { minHeight: `${gridMinHeight}px` } : undefined"
+        >
           <template v-if="contestList.length > 0">
             <ContestItem
               v-for="contest in contestList"
@@ -66,174 +61,273 @@
               :source="contest.source"
               :begin-time="contest.beginTime"
               :end-time="contest.endTime"
+              :activity-id="contest.id"
+              :followed="contest.favorite"
               :participant-count="contest.participantCount"
+              :external="/^https?:\/\//i.test(contest.link)"
               :compact="false"
-              @click="handleItemClick(contest.id)"
+              @click="handleItemClick(contest.id, contest.link)"
             />
           </template>
-          <n-empty v-else description="暂无相关比赛" class="empty-state" />
+          <div v-else-if="!loading" class="empty-surface flat-card">
+            <n-empty description="暂无相关比赛" />
+          </div>
         </div>
       </n-spin>
 
-      <div class="pagination-footer">
+      <div class="pagination-footer oj-pagination-footer">
         <n-pagination
           v-model:page="page"
-          :page-count="Math.ceil(total / 10)"
-          size="large"
+          :page-count="Math.max(1, Math.ceil(total / pageSize))"
           @update:page="handlePageChange"
-        />
+        >
+          <template #prefix>
+            <span class="pagination-prefix">共 {{ total }} 场</span>
+          </template>
+        </n-pagination>
       </div>
     </div>
-
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
-import { useRouter } from 'vue-router';
-import { 
-  SchoolOutline as SchoolIcon, 
-  PlanetOutline as PlanetIcon, 
-  PersonOutline as PersonIcon 
-} from '@vicons/ionicons5';
-import ContestItem from '@/components/ContestItem.vue';
-import { useContests } from '@/composables/oj/useContests';
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  SchoolOutline as SchoolIcon,
+  PlanetOutline as PlanetIcon,
+  PersonOutline as PersonIcon,
+} from '@vicons/ionicons5'
+import ContestItem from '@/components/ContestItem.vue'
+import { useContests, type ContestScope } from '@/composables/oj/useContests'
 
-const router = useRouter();
-const { 
-  loading, activeTab, page, total, contestList,
-  fetchContests, handleTabChange, handlePageChange 
-} = useContests();
+const VALID_SCOPES: ContestScope[] = ['INTERNAL', 'EXTERNAL']
 
-const handleItemClick = (id: string) => {
-  router.push(`/contest/${id}`);
-};
+const route = useRoute()
+const router = useRouter()
 
-onMounted(() => {
-  fetchContests();
-});
+const parseScope = (raw: unknown): ContestScope => {
+  const val = typeof raw === 'string' ? raw.toUpperCase() : ''
+  return VALID_SCOPES.includes(val as ContestScope) ? (val as ContestScope) : 'INTERNAL'
+}
+
+const initialScope = parseScope(route.query.scope)
+
+const {
+  loading,
+  activeTab,
+  page,
+  pageSize,
+  total,
+  contestList,
+  fetchContests,
+  handleTabChange,
+  handlePageChange,
+} = useContests(initialScope)
+
+// Lock container height ONLY when multiple pages exist (total > pageSize)
+const gridMinHeight = computed(() =>
+  total.value > pageSize.value ? pageSize.value * 124 + (pageSize.value - 1) * 12 : 0,
+)
+
+const selectTab = (tab: ContestScope) => {
+  if (activeTab.value === tab && page.value === 1) return
+  router.replace({
+    query: {
+      ...route.query,
+      scope: tab === 'INTERNAL' ? undefined : tab,
+    },
+  })
+}
+
+watch(
+  () => parseScope(route.query.scope),
+  (nextScope, prevScope) => {
+    if (prevScope === undefined) {
+      activeTab.value = nextScope
+      fetchContests()
+      return
+    }
+    if (nextScope !== activeTab.value) {
+      handleTabChange(nextScope)
+    }
+  },
+  { immediate: true },
+)
+
+const handleItemClick = (id: string, link: string) => {
+  if (/^https?:\/\//i.test(link)) return window.open(link, '_blank', 'noopener,noreferrer')
+  router.push(`/contest/${id}`)
+}
 </script>
 
 <style scoped lang="less">
 .contests-page-container {
   width: 100%;
   margin: 0 auto;
-  padding: 0 8px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 .filter-header {
-  display: flex;
-  gap: 20px;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+
+  @media (max-width: 720px) {
+    grid-template-columns: 1fr;
+  }
 
   .filter-card {
     position: relative;
-    width: 220px;
-    height: 90px;
-    background: #fff;
-    border-radius: 12px;
-    padding: 16px;
+    overflow: hidden;
+    height: 80px;
+    background: var(--oj-bg-card);
+    border-radius: var(--oj-radius-md);
+    padding: 14px 16px;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 14px;
     cursor: pointer;
-    overflow: hidden;
-    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
-    border: 1px solid transparent;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+    text-align: left;
+    font: inherit;
+    border: 1px solid var(--oj-border-color);
+    box-shadow: var(--oj-shadow-xs);
+    transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
 
     .icon-box {
-      width: 48px;
-      height: 48px;
-      border-radius: 10px;
-      background: #f5f7fa;
+      position: relative;
+      z-index: 2;
+      width: 44px;
+      height: 44px;
+      border-radius: var(--oj-radius-md);
+      background: var(--oj-bg-muted);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 24px;
-      color: #666;
+      font-size: 22px;
+      color: var(--oj-text-secondary);
+      flex-shrink: 0;
       transition: color 0.25s ease, background-color 0.25s ease;
-      z-index: 2;
     }
 
     .text-box {
+      position: relative;
       z-index: 2;
-      .title { font-size: 16px; font-weight: bold; color: #333; transition: color 0.3s;}
-      .desc { font-size: 12px; color: #999; margin-top: 2px; transition: color 0.3s ease;}
+      min-width: 0;
+
+      .title {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--oj-text-primary);
+        transition: color 0.25s ease;
+      }
+
+      .desc {
+        font-size: 12px;
+        color: var(--oj-text-secondary);
+        opacity: 0.78;
+        margin-top: 2px;
+        transition: color 0.25s ease, opacity 0.25s ease;
+      }
     }
 
-    .bg-shape {
-      position: absolute;
-      right: -20px;
-      bottom: -20px;
-      width: 80px;
-      height: 80px;
-      border-radius: 50%;
-      background: currentColor;
-      opacity: 0.1;
-      transform: scale(0);
-      transition: transform 0.4s ease;
-      z-index: 1;
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+      filter: grayscale(1);
     }
 
-    &:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+    &:hover:not(.active):enabled {
+      border-color: var(--oj-border-strong);
+      box-shadow: var(--oj-shadow-sm);
     }
 
     &:focus-visible {
-      outline: 2px solid currentColor;
+      outline: 2px solid var(--oj-color-primary);
       outline-offset: 2px;
     }
 
-    // 激活态样式
-    &.active {
-      background: #fff;
-      border-color: currentColor;
-
-      .bg-shape { transform: scale(3); } // 放大背景装饰
-      
-      // .text-box {
-      //   .title { color: #fff; }
-      //   .desc { color: rgba(255, 255, 255, 0.8); }
-      // }
-      
-      // .icon-box {
-      //   background: rgba(255, 255, 255, 0.2);
-      //   color: #fff;
-      // }
+    &.internal {
+      --card-accent: #3b6cf5;
+      --card-accent-soft: rgba(59, 108, 245, 0.14);
     }
 
-    // 颜色定义
-    &.internal { color: #2080f0; .bg-shape { background: #2080f0; } }
-    &.external { color: #f0a020; .bg-shape { background: #f0a020; } }
-    &.user { color: #8a2be2; .bg-shape { background: #8a2be2; } }
+    &.external {
+      --card-accent: #d9820b;
+      --card-accent-soft: rgba(245, 158, 11, 0.16);
+    }
+
+    &.user {
+      --card-accent: #7c3aed;
+      --card-accent-soft: rgba(139, 92, 246, 0.16);
+    }
+
+    &.active {
+      border-color: var(--card-accent);
+      box-shadow: 0 0 0 1px var(--card-accent), var(--oj-shadow-xs);
+
+      .icon-box {
+        background: var(--card-accent-soft);
+        color: var(--card-accent);
+      }
+
+      .text-box .title {
+        color: var(--card-accent);
+      }
+
+      .text-box .desc {
+        opacity: 0.9;
+      }
+    }
+  }
+}
+
+html[data-theme='dark'] {
+  .filter-header .filter-card {
+    &.internal {
+      --card-accent: #6b93ff;
+      --card-accent-soft: rgba(107, 147, 255, 0.2);
+    }
+
+    &.external {
+      --card-accent: #fbbf24;
+      --card-accent-soft: rgba(251, 191, 36, 0.18);
+    }
+
+    &.user {
+      --card-accent: #a78bfa;
+      --card-accent-soft: rgba(167, 139, 250, 0.2);
+    }
   }
 }
 
 .list-wrapper {
-  min-height: 500px;
   display: flex;
   flex-direction: column;
+  gap: 16px;
 
   .contest-grid {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    margin-bottom: 24px;
-    
-    .empty-state {
-      margin-top: 60px;
-    }
+    gap: 12px;
+  }
+
+  .empty-surface {
+    padding: 56px 20px;
   }
 
   .pagination-footer {
-    display: flex;
     justify-content: center;
-    padding-bottom: 24px;
+    padding-top: 4px;
+    padding-bottom: 16px;
+  }
+
+  .pagination-prefix {
+    font-size: 13px;
+    color: var(--oj-text-secondary);
+    margin-right: 4px;
   }
 }
 </style>

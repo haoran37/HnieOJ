@@ -1,86 +1,99 @@
-import { ref, reactive, onMounted } from 'vue';
-import { useMessage, useDialog } from 'naive-ui';
-
-export interface RemoteJudgeAccount {
-  id: string;
-  platform: string;
-  username: string;
-  password?: string; // Optional for display
-  maxConcurrency: number;
-  status: boolean;
-}
+import { api, loadData } from '@/utils/api'
+import { useUserStore, UserRole } from '@/stores/userStore'
+import type { Config } from '@/utils/dto'
+import { ref, reactive, onMounted, computed } from 'vue'
+import { useMessage } from 'naive-ui'
 
 export interface SystemConfig {
   // Website Settings
-  websiteName: string;
-  logoUrl: string;
-  icpCode: string;
-  allowRegister: boolean;
-  registerMode: 'PUBLIC' | 'EMAIL_SUFFIX';
-  allowedEmailSuffixes: string[]; // For EMAIL_SUFFIX mode
-  maintenanceMode: boolean;
-  intranetAccessOnly: boolean;
-  contestMode: boolean;
-  contestId: string;
+  websiteName: string
+  logoUrl: string
+  icpCode: string
+  allowRegister: boolean
+  notice: string
+  registrationEmailRequired: boolean
+  passwordResetEnabled: boolean
+  review: boolean
+  allowedEmailSuffixes: string[]
+  sessionPolicy: {
+    idleEnabled: boolean
+    student: { minutes: number; hours: number }
+    staff: { minutes: number; hours: number }
+    admin: { minutes: number; hours: number }
+  }
+  maintenanceMode: boolean
+  intranetAccessOnly: boolean
+  loginIpRestricted: boolean
+  loginIpWhitelist: string[]
+  accountEmailEnabled:boolean
+  contestMode: boolean
+  contestId: string
 
   // SMTP Settings
-  smtpHost: string;
-  smtpPort: number;
-  smtpEmail: string;
-  smtpNickname: string;
-  smtpPassword: string;
-  smtpSecurity: 'NONE' | 'SSL' | 'TLS';
+  smtpHost: string
+  smtpPort: number
+  smtpEmail: string
+  smtpNickname: string
+  smtpPassword: string
+  smtpSecurity: 'NONE' | 'SSL' | 'TLS'
 
-  // Judge Settings
-  judgeToken: string;
-  defaultTimeLimit: number;
-  defaultMemoryLimit: number;
-  remoteJudgeAccounts: RemoteJudgeAccount[];
-
-  // Advanced Settings
-  submissionInterval: number;
-  maxUploadSize: number;
-  storageDriver: 'LOCAL' | 'OSS' | 'OBS';
+  submissionInterval: number
 }
 
 export function useSystemConfig() {
-  const message = useMessage();
-  const dialog = useDialog();
-  const loading = ref(false);
-  const sendingEmail = ref(false);
-  
-  // Test Email State
-  const testEmailRecipient = ref('');
+  const message = useMessage()
+  const userStore = useUserStore()
+  const isRoot = computed(() => userStore.userInfo.role === UserRole.ROOT)
 
-  // Remote Judge Account Modal State
-  const showAccountModal = ref(false);
-  const accountFormType = ref<'add' | 'edit'>('add');
-  const accountFormModel = reactive({
-    id: '',
-    platform: '',
-    username: '',
-    password: '',
-    maxConcurrency: 1,
-    status: true
-  });
+  const loading = ref(false)
+  const sendingEmail = ref(false)
+
+  // Test Email State
+  const testEmailRecipient = ref('')
 
   // Contest ID Validation State
+  const contestValidationLoading=ref(false)
+  const contestOptions = ref<Array<{ label: string; value: string; accessMode: string; ended: boolean }>>([])
+  const clientIp = ref('')
+  const loginIpWhitelistText = ref('')
+  const selectedContestInfo = ref<{
+    id: number
+    title: string
+    accessMode: string
+    start: number
+    end: number
+    ended: boolean
+    ipRestricted: boolean
+    whitelistCount: number
+  } | null>(null)
   const contestIdValidation = reactive({
     status: undefined as 'success' | 'error' | 'warning' | undefined,
     message: '',
-    loading: false
-  });
+    loading: false,
+  })
 
   // Config State
   const config = reactive<SystemConfig>({
-    websiteName: '',
+    websiteName: 'HNIEOJ',
     logoUrl: '',
     icpCode: '',
     allowRegister: true,
-    registerMode: 'PUBLIC',
+    notice:'',
+    registrationEmailRequired: false,
+    passwordResetEnabled: false,
+    review: false,
     allowedEmailSuffixes: [],
+    sessionPolicy: {
+      idleEnabled: true,
+      student: { minutes: 60, hours: 168 },
+      staff: { minutes: 60, hours: 72 },
+      admin: { minutes: 30, hours: 24 },
+    },
     maintenanceMode: false,
     intranetAccessOnly: false,
+    loginIpRestricted: false,
+    loginIpWhitelist: [],
+    accountEmailEnabled:false,
     contestMode: false,
     contestId: '',
 
@@ -91,273 +104,194 @@ export function useSystemConfig() {
     smtpPassword: '',
     smtpSecurity: 'SSL',
 
-    judgeToken: '',
-    defaultTimeLimit: 1000,
-    defaultMemoryLimit: 256,
-    remoteJudgeAccounts: [],
 
     submissionInterval: 5,
-    maxUploadSize: 10,
-    storageDriver: 'LOCAL'
-  });
+  })
 
-  // Options
-  const registerModeOptions = [
-    { label: '公开注册', value: 'PUBLIC' },
-    { label: '邮箱后缀限制', value: 'EMAIL_SUFFIX' }
-  ];
+  const savedSite = ref('')
+  const savedMail = ref('')
+  const snapshot = (mail: boolean) => JSON.stringify(Object.fromEntries(
+    Object.entries({ ...config, loginIpWhitelistText: loginIpWhitelistText.value })
+      .filter(([key]) => key.startsWith('smtp') === mail),
+  ))
+  const siteDirty = computed(() => !!savedSite.value && savedSite.value !== snapshot(false))
+  const mailDirty = computed(() => !!savedMail.value && savedMail.value !== snapshot(true))
+  function discard(mail: boolean) {
+    const saved = mail ? savedMail.value : savedSite.value
+    if (!saved) return
+    const { loginIpWhitelistText: rules, ...values } = JSON.parse(saved)
+    Object.assign(config, values)
+    if (!mail) loginIpWhitelistText.value = rules
+  }
 
   const smtpSecurityOptions = [
-    { label: '无', value: 'NONE' },
     { label: 'SSL', value: 'SSL' },
-    { label: 'TLS', value: 'TLS' }
-  ];
+    { label: 'TLS', value: 'TLS' },
+  ]
 
-  const storageDriverOptions = [
-    { label: '本地存储', value: 'LOCAL' },
-    { label: '阿里云 OSS', value: 'OSS' },
-    { label: '华为云 OBS', value: 'OBS' }
-  ];
+  const accessModeLabels: Record<string, string> = {
+    register: '公开报名',
+    password: '口令报名',
+    private: '私有白名单',
+  }
 
-  const platformOptions = [
-    { label: 'Codeforces', value: 'Codeforces' },
-    { label: 'AtCoder', value: 'AtCoder' },
-    { label: 'Vjudge', value: 'Vjudge' },
-    { label: 'POJ', value: 'POJ' }
-  ];
-
-  // Mock API: Fetch Config
-  const fetchConfig = async () => {
-    loading.value = true;
+  const loadContestOptions = async () => {
     try {
-      console.log('API: Fetching system config...');
-      // Simulate network delay
-      await new Promise(resolve => setTimeout(resolve, 800));
+      const rows = await api<{ rows: Array<{ id: number; title: string; scope: string; public: boolean; accessMode?: string; end: number }> }>(
+        '/activities?kind=contest&manage=1&paged=1&page=1&size=200',
+      )
+      const nowSec = Math.floor(Date.now() / 1000)
+      contestOptions.value = (rows.rows || [])
+        .filter((r) => r.public && r.scope !== 'EXTERNAL')
+        .map((r) => {
+          const ended = r.end > 0 && nowSec >= r.end
+          const modeLabel = accessModeLabels[r.accessMode || 'register'] || '公开报名'
+          return {
+            value: String(r.id),
+            label: `#${r.id} · ${r.title} [${modeLabel}]${ended ? '（已结束）' : ''}`,
+            accessMode: r.accessMode || 'register',
+            ended,
+          }
+        })
+    } catch {
+      // ignore contest list fetch failure
+    }
+  }
 
-      // Mock Data
+  const fetchConfig = () =>
+    loadData(loading, async () => {
+      const site = await api<Omit<Config & SystemConfig,'contestId'> & {contestId?:number; clientIp?: string}>('/admin/config')
+      const { websiteName, logoUrl, icpCode, submissionInterval, allowedEmailSuffixes } = site
       Object.assign(config, {
-        websiteName: 'HnieOJ Online Judge',
-        logoUrl: 'https://example.com/logo.png',
-        icpCode: '湘ICP备12345678号',
-        allowRegister: true,
-        registerMode: 'PUBLIC',
-        allowedEmailSuffixes: ['@hnie.edu.cn', '@stu.hnie.edu.cn'],
-        maintenanceMode: false,
-        intranetAccessOnly: false,
-        contestMode: false,
-        contestId: '',
-
-        smtpHost: 'smtp.exmail.qq.com',
-        smtpPort: 465,
-        smtpEmail: 'no-reply@hnie.edu.cn',
-        smtpNickname: 'HnieOJ Admin',
-        smtpPassword: 'password_placeholder',
-        smtpSecurity: 'SSL',
-
-        judgeToken: 'd83j9d2-j92d-92jd-92jd-92jd92jd92jd',
-        defaultTimeLimit: 1000,
-        defaultMemoryLimit: 256,
-        remoteJudgeAccounts: [
-          { id: '1', platform: 'Codeforces', username: 'bot01', maxConcurrency: 1, status: true },
-          { id: '2', platform: 'AtCoder', username: 'bot02', maxConcurrency: 2, status: false }
-        ],
-
-        submissionInterval: 10,
-        maxUploadSize: 50,
-        storageDriver: 'LOCAL'
-      });
-    } catch (_error) {
-      message.error('加载配置失败');
-    } finally {
-      loading.value = false;
-    }
-  };
-
-  // Mock API: Save Config
-  const saveConfig = async () => {
-    loading.value = true;
-    try {
-      console.log('API: Saving system config...', JSON.parse(JSON.stringify(config)));
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      message.success('配置保存成功');
-    } catch (_error) {
-      message.error('保存配置失败');
-    } finally {
-      loading.value = false;
-    }
-  };
-
-  // Mock API: Check Contest ID
-  const checkContestId = async () => {
-    if (!config.contestId) {
-      contestIdValidation.status = undefined;
-      contestIdValidation.message = '';
-      return;
-    }
-    contestIdValidation.loading = true;
-    try {
-      console.log(`API: Checking contest ID ${config.contestId}...`);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (config.contestId === '1001') {
-        contestIdValidation.status = 'success';
-        contestIdValidation.message = '有效比赛: HnieOJ 2024 程序设计竞赛';
-      } else {
-        contestIdValidation.status = 'error';
-        contestIdValidation.message = '比赛不存在或无效';
+        sessionPolicy: site.sessionPolicy ?? config.sessionPolicy,
+        maintenanceMode: site.maintenanceMode,
+        notice:site.notice,
+        accountEmailEnabled:site.accountEmailEnabled,
+        intranetAccessOnly:site.intranetAccessOnly,
+        loginIpRestricted: Boolean(site.loginIpRestricted),
+        loginIpWhitelist: site.loginIpWhitelist || [],
+        contestMode:site.contestMode,
+        contestId:site.contestId?String(site.contestId):"",
+        websiteName,
+        logoUrl,
+        icpCode,
+        submissionInterval,
+        allowedEmailSuffixes: allowedEmailSuffixes || [],
+      })
+      clientIp.value = site.clientIp || ''
+      loginIpWhitelistText.value = (site.loginIpWhitelist || []).join('\n')
+      await loadContestOptions()
+      if (config.contestMode && config.contestId) {
+        await checkContestId()
       }
-    } catch (_error) {
-      contestIdValidation.status = 'error';
-      contestIdValidation.message = '验证请求失败';
-    } finally {
-      contestIdValidation.loading = false;
-    }
-  };
-
-  // Mock API: Send Test Email
-  const sendTestEmail = async () => {
-    if (!testEmailRecipient.value) {
-      message.warning('请输入接收邮箱');
-      return;
-    }
-    sendingEmail.value = true;
-    try {
-      console.log(`API: Sending test email to ${testEmailRecipient.value}...`);
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      message.success('测试邮件发送成功');
-    } catch (_error) {
-      message.error('测试邮件发送失败');
-    } finally {
-      sendingEmail.value = false;
-    }
-  };
-
-  // Remote Judge Account Actions
-  const openAccountModal = (type: 'add' | 'edit', platform?: string, row?: RemoteJudgeAccount) => {
-    accountFormType.value = type;
-    if (type === 'edit' && row) {
-      Object.assign(accountFormModel, { ...row, password: '' });
-    } else {
-      Object.assign(accountFormModel, {
-        id: '',
-        platform: platform || 'Codeforces',
-        username: '',
-        password: '',
-        maxConcurrency: 1,
-        status: true
-      });
-    }
-    showAccountModal.value = true;
-  };
-
-  const handleAccountSubmit = async () => {
-    if (!accountFormModel.username) {
-      message.warning('请填写用户名');
-      return;
-    }
-
-    if (accountFormType.value === 'add' && !accountFormModel.password) {
-      message.warning('请填写密码');
-      return;
-    }
-
-    loading.value = true;
-    try {
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      if (accountFormType.value === 'add') {
-        console.log('API: POST remote judge account...', accountFormModel);
-        config.remoteJudgeAccounts.push({
-          ...accountFormModel,
-          id: Date.now().toString()
-        });
-        message.success('添加成功');
-      } else {
-        console.log('API: PUT remote judge account...', accountFormModel);
-        const index = config.remoteJudgeAccounts.findIndex(a => a.id === accountFormModel.id);
-        if (index !== -1) {
-          config.remoteJudgeAccounts[index] = { ...accountFormModel };
-          message.success('更新成功');
-        }
+      config.allowRegister = site.registration !== 'closed'
+      config.review = site.registration === 'review'
+      config.registrationEmailRequired = !!site.registrationEmailRequired
+      config.passwordResetEnabled = !!site.passwordResetEnabled
+      savedSite.value = snapshot(false)
+      if (isRoot.value) {
+        Object.assign(config, await api('/admin/smtp'), { smtpPassword: '' })
+        savedMail.value = snapshot(true)
       }
-      showAccountModal.value = false;
-    } finally {
-      loading.value = false;
+    })
+  const saveConfig = () =>
+    loadData(loading, async () => {
+      const { websiteName, logoUrl, icpCode, submissionInterval } = config
+      const allowedEmailSuffixes = config.allowedEmailSuffixes.map(v => v.trim().replace(/^@/, '').toLowerCase())
+      if (config.maintenanceMode && !JSON.parse(savedSite.value).maintenanceMode &&
+          !window.confirm('开启维护将立即下线所有非管理员用户，确定保存？')) return
+      const registration = !config.allowRegister ? 'closed' : config.review ? 'review' : 'open'
+      const submitted = snapshot(false)
+      await api(
+        '/admin/config',
+        {
+          registration,
+          registrationEmailRequired: config.registrationEmailRequired || allowedEmailSuffixes.length > 0,
+          passwordResetEnabled: config.passwordResetEnabled,
+          notice:config.notice,
+          websiteName,
+          logoUrl,
+          icpCode,
+          submissionInterval,
+          allowedEmailSuffixes,
+          sessionPolicy: config.sessionPolicy,
+          maintenanceMode: config.maintenanceMode,
+          accountEmailEnabled:config.accountEmailEnabled,
+          intranetAccessOnly:config.intranetAccessOnly,
+          loginIpRestricted: config.loginIpRestricted,
+          loginIpWhitelist: loginIpWhitelistText.value.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean),
+          contestMode:config.contestMode,
+          contestId:Number(config.contestId)||0,
+        },
+        'PUT',
+      )
+      savedSite.value = submitted
+      await userStore.refresh()
+      message.success('网站设置已保存')
+    })
+  const saveMail = () =>
+    loadData(sendingEmail, async () => {
+      const { smtpHost, smtpPort, smtpEmail, smtpNickname, smtpPassword, smtpSecurity } = config
+      await api(
+        '/admin/smtp',
+        { smtpHost, smtpPort, smtpEmail, smtpNickname, smtpPassword, smtpSecurity },
+        'PUT',
+      )
+      config.smtpPassword = ''
+      savedMail.value = snapshot(true)
+      message.success('邮件设置已保存')
+    })
+  const sendTestEmail = () =>
+    loadData(sendingEmail, async () => {
+      await api('/admin/smtp/test', { recipient: testEmailRecipient.value })
+      message.success('测试邮件已发送')
+    })
+  const checkContestId=()=>loadData(contestValidationLoading,async()=>{
+    selectedContestInfo.value = null
+    if(!config.contestId.trim())return
+    try{
+      const selected=await api<{
+        id: number
+        title:string
+        accessMode: string
+        start: number
+        end: number
+        ended: boolean
+        ipRestricted: boolean
+        whitelistCount: number
+      }>('/admin/contest-mode/check?id='+encodeURIComponent(config.contestId))
+      selectedContestInfo.value = selected
+      contestIdValidation.status = selected.ended ? 'warning' : 'success'
+      contestIdValidation.message = selected.ended
+        ? `${selected.title}（比赛已结束，当前仅开放榜单）`
+        : selected.title
+    }catch(e){
+      contestIdValidation.status="error"
+      contestIdValidation.message=(e as Error).message
     }
-  };
-
-  const deleteAccount = (row: RemoteJudgeAccount) => {
-    dialog.warning({
-      title: '确认删除',
-      content: `确定要删除 ${row.platform} 账号 ${row.username} 吗？`,
-      positiveText: '确定',
-      negativeText: '取消',
-      onPositiveClick: async () => {
-        loading.value = true;
-        try {
-          console.log(`API: Deleting account ${row.id}...`);
-          await new Promise(resolve => setTimeout(resolve, 300));
-          config.remoteJudgeAccounts = config.remoteJudgeAccounts.filter(a => a.id !== row.id);
-          message.success('删除成功');
-        } finally {
-          loading.value = false;
-        }
-      }
-    });
-  };
-
-  // Judger Token Actions
-  const regenerateToken = () => {
-    dialog.warning({
-      title: '重置 Token',
-      content: '重置 Token 后，所有判题机需更新配置才能正常工作，确定继续吗？',
-      positiveText: '确定',
-      negativeText: '取消',
-      onPositiveClick: async () => {
-        loading.value = true;
-        try {
-          console.log('API: Regenerating token...');
-          await new Promise(resolve => setTimeout(resolve, 500));
-          config.judgeToken = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-          message.success('Token 已重置');
-        } finally {
-          loading.value = false;
-        }
-      }
-    });
-  };
-
-  const copyToken = () => {
-    if (config.judgeToken) {
-      navigator.clipboard.writeText(config.judgeToken);
-      message.success('Token 已复制到剪贴板');
-    }
-  };
-
+  })
   onMounted(() => {
-    fetchConfig();
-  });
+    fetchConfig()
+  })
 
   return {
     config,
+    isRoot,
+    saveMail,
+    siteDirty, mailDirty, discard,
     loading,
     sendingEmail,
     testEmailRecipient,
-    showAccountModal,
-    accountFormType,
-    accountFormModel,
-    contestIdValidation,
-    registerModeOptions,
+    contestIdValidation,contestValidationLoading,
+    contestOptions,
+    selectedContestInfo,
+    clientIp,
+    loginIpWhitelistText,
+
     smtpSecurityOptions,
-    storageDriverOptions,
-    platformOptions,
     fetchConfig,
     saveConfig,
     checkContestId,
     sendTestEmail,
-    openAccountModal,
-    handleAccountSubmit,
-    deleteAccount,
-    regenerateToken,
-    copyToken
-  };
+  }
 }

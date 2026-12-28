@@ -1,80 +1,62 @@
-import { ref } from 'vue';
+import { useData } from '@/utils/api'
+import type { ActivityDetail } from '@/utils/dto'
+import { computed } from 'vue'
 
-// 题目状态结构
 export interface ProblemResult {
-  status: 'AC' | 'WA' | 'PENDING' | 'NONE';
-  score: number;       // IOI 分数 (0-100)
-  penalty: number;     // ACM 罚时
-  tryCount: number;    // 尝试次数
+  accepted: boolean
+  first: boolean
+  score: number
+  elapsedSeconds: number
+  wrongAttempts: number
 }
 
 export interface StudentRank {
-  id: string;
-  name: string;
-  studentId: string;
-  // 统计
-  totalScore: number; // IOI 总分
-  solved: number;     // ACM 解题数
-  penalty: number;    // ACM 总罚时
-  problems: Record<string, ProblemResult>;
+  id: string
+  name: string
+  studentId?: string
+  totalScore: number
+  solved: number
+  penalty: number
+  problems: Record<string, ProblemResult>
 }
 
-export function useHomeworkRankings() {
-  const loading = ref(false);
-  const rawRankData = ref<StudentRank[]>([]);
-
-  //TODO: 替换真实api
-  const fetchRankings = async (_hid: string) => {
-    loading.value = true;
-    setTimeout(() => {
-      const mockData = Array.from({ length: 45 }, (_, i) => {
-        const problems: Record<string, ProblemResult> = {};
-        let totalScore = 0;
-        let solved = 0;
-        let totalPenalty = 0;
-
-        for (let p = 0; p < 5; p++) {
-          const rand = Math.random();
-          let score = 0;
-          let status: any = 'NONE';
-          
-          if (rand > 0.3) {
-            if (rand > 0.5) {
-              score = 100;
-              status = 'AC';
-              solved++;
-              totalPenalty += Math.floor(Math.random() * 60);
-            } else {
-              score = Math.floor(Math.random() * 90);
-              status = score > 0 ? 'WA' : 'WA';
-              totalPenalty += 20;
-            }
-          }
-          totalScore += score;
-          problems[p] = { 
-            status, 
-            score, 
-            penalty: 0, 
-            tryCount: Math.floor(Math.random() * 5) + 1 
-          };
-        }
-
-        return {
-          id: String(i),
-          name: `学生${100+i}`,
-          studentId: `20230${100+i}`,
-          totalScore,
-          solved,
-          penalty: totalPenalty,
-          problems
-        };
-      });
-
-      // 默认按总分排序
-      rawRankData.value = mockData.sort((a, b) => b.totalScore - a.totalScore);
-      loading.value = false;
-    }, 500);
-  };
-
-  return { loading, rawRankData, fetchRankings };
+export function useHomeworkRankings(id: () => string) {
+  const { data, loading, error, reload } = useData<ActivityDetail>(() =>
+    '/activities/' + encodeURIComponent(id()),
+  )
+  const rule = computed(() => data.value?.activity.rule)
+  const activity = computed(() => data.value?.activity)
+  const myRankKey = computed(() => data.value?.myRankKey ?? '')
+  const canExport = computed(() => data.value?.stats !== undefined)
+  const boardVisible = computed(() => data.value?.board !== undefined)
+  const columns = computed(() => (data.value?.problems ?? []).map(({ id, displayId }, index) => {
+    let label = ''
+    for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+      label = String.fromCharCode(65 + (n - 1) % 26) + label
+    }
+    return { id, title: displayId && displayId !== id ? displayId : label }
+  }))
+  const rawRankData = computed<StudentRank[]>(() => (data.value?.board ?? []).map((row) => {
+    const problems = Object.fromEntries(Object.entries(row.results).map(([id, score]) => [
+      id, {
+        accepted: !!row.solved[id],
+        first: !!row.first[id],
+        score,
+        elapsedSeconds: row.times[id] ?? 0,
+        wrongAttempts: row.wrong[id] ?? 0,
+      },
+    ]))
+    const ac = Object.values(problems).filter((result) => result.accepted)
+    return {
+      id: row.key ?? row.name,
+      name: row.studentName || row.name,
+      studentId: row.username,
+      totalScore: row.score,
+      solved: ac.length,
+      penalty: ac.reduce((sum, result) =>
+        sum + Math.floor(result.elapsedSeconds / 60) + 20 * result.wrongAttempts, 0),
+      problems,
+    }
+  }))
+  return { loading, error, reload, rule, activity, myRankKey, canExport, boardVisible, columns, rawRankData }
 }

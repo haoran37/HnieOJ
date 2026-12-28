@@ -5,14 +5,15 @@
 
       <div class="copyright-info">
         <span>{{ SITE_CONFIG.footer.copyright }}</span>
-        <span class="divider">|</span>
+        <span v-if="userStore.config.icpCode" class="divider">·</span>
         <a
+          v-if="userStore.config.icpCode"
           :href="SITE_CONFIG.footer.icpLink"
           target="_blank"
           rel="noopener noreferrer"
           class="icp-link"
         >
-          {{ SITE_CONFIG.footer.icp }}
+          {{ userStore.config.icpCode }}
         </a>
       </div>
     </div>
@@ -21,59 +22,54 @@
 
 <script lang="ts" setup>
 import { SITE_CONFIG } from '@/configs'
+import { useUserStore } from '@/stores/userStore'
+const userStore = useUserStore()
 </script>
 
 <style scoped lang="less">
 .page-footer {
   width: 100%;
-  padding: 16px 0;
-  background-color: #fff;
-  border-top: 1px solid #eef2f7;
+  padding: 20px 0;
+  background-color: var(--oj-bg-page);
+  border-top: 1px solid var(--oj-border-color);
 }
 
 .content-limit-container {
-  width: 100%;
-  padding: 0 5%;
-  box-sizing: border-box;
+  width: min(94%, var(--oj-content-max-width));
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.7;
+  gap: 4px;
 }
 
 .powered-info {
-  color: #8791a5;
-  margin-bottom: 6px;
+  color: var(--oj-text-tertiary);
 }
 
 .copyright-info {
-  color: #4a5468;
+  color: var(--oj-text-secondary);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: center;
 
   .divider {
-    margin: 0 10px;
-    color: #c6ceda;
+    margin: 0 8px;
+    color: var(--oj-border-strong);
   }
 }
 
 .icp-link {
-  color: #4a5468;
+  color: var(--oj-text-secondary);
   text-decoration: none;
-  transition: color 0.2s ease;
+  transition: color 0.18s ease;
 
   &:hover {
     color: var(--oj-color-primary);
-  }
-}
-
-@media (max-width: 640px) {
-  .content-limit-container {
-    font-size: 12px;
   }
 }
 </style>

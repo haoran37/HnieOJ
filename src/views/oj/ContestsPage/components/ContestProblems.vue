@@ -1,116 +1,284 @@
 <template>
   <div class="contest-problems-container">
-    <div class="table-card">
-      <n-data-table
-        :columns="columns"
-        :data="problems"
-        :loading="loading"
-        :row-key="(row: any) => row.id"
-        :single-line="false"
-        :striped="true" 
-        class="problem-table"
-      />
-    </div>
+    <n-result
+      v-if="!loading && (loadError || blockedReason)"
+      status="403"
+      size="small"
+      :title="loadError ? '无法加载题目列表' : isHomework ? '暂不可查看作业题目' : '暂不可查看赛题'"
+      :description="loadError || blockedReason"
+      class="restricted-result"
+    />
+    <n-data-table
+      v-else
+      :columns="columns"
+      :data="problems"
+      :loading="loading"
+      :row-key="(row: ContestProblemRow) => row.id"
+      :bordered="false"
+      :striped="true"
+      :scroll-x="isOI ? 720 : 620"
+      class="problem-table"
+    >
+      <template #empty>
+        <n-empty :description="isHomework ? '暂无作业题目' : '暂无可查看的赛题'" />
+      </template>
+    </n-data-table>
   </div>
 </template>
 
 <script setup lang="ts">
-import { h, onMounted } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { useContestProblems } from '@/composables/oj/useContestProblems';
-import { useUserStore } from '@/stores/userStore';
-import { renderStatusIcon } from '@/utils/statusUtils';
+import { computed, h, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NProgress } from 'naive-ui'
+import type { DataTableColumns } from 'naive-ui'
+import { useContestProblems } from '@/composables/oj/useContestProblems'
+import { getStatusConfig, renderStatusIcon } from '@/utils/statusUtils'
 
-const route = useRoute();
-const router = useRouter();
-const userStore = useUserStore();
+interface ContestProblemRow {
+  id: string
+  displayId?: string
+  title: string
+  color?: string
+  solved?: boolean
+  score: number
+  accepted: number
+  submitted: number
+}
 
-const { loading, problems, fetchContestProblems, getProblemIndex } = useContestProblems();
+const props = defineProps<{
+  detail?: { type?: string; rule?: string }
+}>()
+
+const route = useRoute()
+const router = useRouter()
+const { loading, problems, blockedReason, loadError, fetchContestProblems, getProblemIndex } = useContestProblems()
+
+const isHomework = computed(() => Boolean(route.params.homeworkId))
+const activityId = computed(() => String(route.params.contestId || route.params.homeworkId || ''))
+const isOI = computed(() => (props.detail?.type || props.detail?.rule) === 'OI')
 
 const handleProblemClick = (pid: string) => {
-  router.push(`/problem/${pid}`);
-};
+  router.push({
+    path: '/problem/' + pid,
+    query: isHomework.value
+      ? { activity: activityId.value, from: 'homework' }
+      : { activity: activityId.value },
+  })
+}
 
-const columns = [
-  {
-    title: 'Solved',
-    key: 'status',
-    width: 80,
-    align: 'center' as const,
-    render(row: any) {
-      return renderStatusIcon(userStore.getProblemStatus(row.id));
-    }
-  },
-  {
-    title: '#',
-    key: 'index',
-    width: 80,
-    align: 'center' as const,
-    render: (_: any, index: number) => h('span', { style: 'font-weight: bold; color: #333;' }, getProblemIndex(index))
-  },
-  {
-    title: 'Title',
-    key: 'title',
-    render(row: any) {
-      return h('a', {
-        style: { 
-          textDecoration: 'none', 
-          color: '#2080f0', 
-          fontWeight: '500', 
-          cursor: 'pointer',
-          fontSize: '16px',
-        },
-        onClick: (e: MouseEvent) => {
-          e.preventDefault();
-          handleProblemClick(row.id);
+const columns = computed<DataTableColumns<ContestProblemRow>>(() => {
+  const cols: DataTableColumns<ContestProblemRow> = [
+    {
+      title: '状态',
+      key: 'status',
+      width: 68,
+      align: 'center',
+      render(row) {
+        const status = row.solved ? 'AC' : row.score >= 0 ? 'WA' : 'TODO'
+        const config = getStatusConfig(status)
+        const isAttempted = status === 'AC' || status === 'WA'
+        return h(
+          'span',
+          {
+            title: config.label,
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: isAttempted ? 1 : 0.42,
+            },
+          },
+          [renderStatusIcon(status, 17)],
+        )
+      },
+    },
+    {
+      title: '#',
+      key: 'index',
+      width: 88,
+      align: 'center',
+      render: (row, index) => {
+        const label =
+          row.displayId && row.displayId !== row.id ? row.displayId : getProblemIndex(index)
+        const children = []
+        if (row.color && row.color.trim()) {
+          children.push(
+            h('span', {
+              class: 'balloon-dot',
+              style: { backgroundColor: row.color.trim() },
+              title: `题目气球色：${row.color.trim()}`,
+            }),
+          )
         }
-      }, row.title);
-    }
-  },
-  {
-    title: 'Ratio (AC / Submit)',
-    key: 'ratio',
-    width: 200,
-    align: 'right' as const,
-    render(row: any) {
-      const ratio = row.submitted === 0 ? 0 : (row.accepted / row.submitted * 100).toFixed(1);
-      return `${ratio}% (${row.accepted} / ${row.submitted})`;
-    }
-  }
-];
+        children.push(
+          h(
+            'span',
+            { class: 'oj-mono', style: { fontWeight: 700, color: 'var(--oj-text-primary)' } },
+            label,
+          ),
+        )
+        return h(
+          'span',
+          {
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            },
+          },
+          children,
+        )
+      },
+    },
+    {
+      title: '题目名称',
+      key: 'title',
+      minWidth: 220,
+      ellipsis: { tooltip: true },
+      render(row) {
+        const href = isHomework.value
+          ? `/problem/${encodeURIComponent(row.id)}?activity=${encodeURIComponent(activityId.value)}&from=homework`
+          : `/problem/${encodeURIComponent(row.id)}?activity=${encodeURIComponent(activityId.value)}`
+        return h(
+          'a',
+          {
+            href,
+            class: 'oj-link',
+            style: { fontWeight: 600, fontSize: '14.5px' },
+            onClick: (e: MouseEvent) => {
+              if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+              e.preventDefault()
+              handleProblemClick(row.id)
+            },
+          },
+          row.title,
+        )
+      },
+    },
+  ]
 
-onMounted(() => {
-  const cid = route.params.contestId as string;
-  fetchContestProblems(cid);
-});
+  if (isOI.value) {
+    cols.push({
+      title: '我的得分',
+      key: 'score',
+      width: 96,
+      align: 'center',
+      render(row) {
+        const hasScore = row.score >= 0
+        return h(
+          'span',
+          {
+            class: 'oj-mono oj-tabular',
+            style: {
+              fontWeight: hasScore ? 600 : 400,
+              color: row.solved
+                ? 'var(--oj-color-success)'
+                : hasScore
+                  ? 'var(--oj-text-primary)'
+                  : 'var(--oj-text-tertiary)',
+            },
+          },
+          hasScore ? String(row.score) : '—',
+        )
+      },
+    })
+  }
+
+  cols.push({
+    title: '通过率',
+    key: 'ratio',
+    width: 210,
+    render(row) {
+      const hasZero = row.submitted === 0
+      const rate = hasZero
+        ? 0
+        : Math.max(0, Math.min(100, Math.round((row.accepted * 100) / row.submitted)))
+      const barColor =
+        rate >= 50
+          ? 'var(--oj-color-success)'
+          : rate >= 25
+            ? 'var(--oj-color-warning)'
+            : 'var(--oj-color-danger)'
+      return h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+          },
+        },
+        [
+          h(NProgress, {
+            type: 'line',
+            percentage: hasZero ? 0 : rate,
+            showIndicator: false,
+            color: hasZero ? 'var(--oj-border-strong)' : barColor,
+            height: 6,
+            borderRadius: 999,
+            style: { flex: 1, minWidth: '54px' },
+          }),
+          h(
+            'span',
+            {
+              class: 'oj-mono oj-tabular',
+              style: {
+                fontSize: '13px',
+                fontWeight: hasZero ? 400 : 600,
+                color: hasZero ? 'var(--oj-text-tertiary)' : 'var(--oj-text-secondary)',
+                width: '40px',
+                textAlign: 'right',
+                flexShrink: 0,
+              },
+            },
+            hasZero ? '—' : `${rate}%`,
+          ),
+          h(
+            'span',
+            {
+              class: 'oj-mono oj-tabular',
+              style: {
+                fontSize: '12px',
+                color: 'var(--oj-text-tertiary)',
+                minWidth: '46px',
+                textAlign: 'right',
+                flexShrink: 0,
+              },
+            },
+            `${row.accepted}/${row.submitted}`,
+          ),
+        ],
+      )
+    },
+  })
+
+  return cols
+})
+
+watch(
+  activityId,
+  (cid) => {
+    if (cid) fetchContestProblems(cid)
+  },
+  { immediate: true },
+)
 </script>
 
 <style scoped lang="less">
 .contest-problems-container {
-  // 响应式边距：默认有点边距，大屏更宽
   width: 100%;
-  box-sizing: border-box;
-  padding: 0 16px; 
-  
-  @media (min-width: 1200px) {
-    padding: 0 48px;
-  }
 }
 
-.table-card {
-  background: #fff;
-  border-radius: 4px;
+.restricted-result {
+  padding: 40px 20px;
 }
 
-:deep(.problem-table) {
-  .n-data-table-th {
-    background-color: #fafafc; 
-    font-weight: bold;
-    font-size: 15px;
-    height: 48px;
-  }
-  &.n-data-table--striped .n-data-table-tr:nth-child(2n) .n-data-table-td {
-    background-color: #fafafa;
-  }
+:deep(.balloon-dot) {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.16);
 }
 </style>

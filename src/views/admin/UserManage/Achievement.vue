@@ -2,61 +2,114 @@
   <div class="achievement-manage-page">
     <n-card :bordered="false" title="成就认证审核">
       <template #header-extra>
-        <n-button 
-          type="success" 
-          :disabled="selectedIds.length === 0"
-          @click="handleBatchApprove"
-        >
-          <template #icon><n-icon><CheckmarkCircleOutline /></n-icon></template>
-          批量通过
-        </n-button>
+        <n-space :size="8">
+          <n-button size="small" @click="showGrant = true">授予成就</n-button>
+          <n-button
+            size="small"
+            type="success"
+            secondary
+            :disabled="selectedIds.length === 0"
+            @click="handleBatchApprove"
+          >
+            <template #icon><n-icon><CheckmarkCircleOutline /></n-icon></template>
+            批量通过
+          </n-button>
+        </n-space>
       </template>
 
-      <!-- 筛选区 -->
-      <n-space vertical :size="16" style="margin-bottom: 16px">
-        <n-space :size="12" align="center">
-          <n-input
-            v-model:value="filters.keyword"
-            placeholder="用户名 / UID / 事项名称"
-            clearable
-            style="width: 240px"
-          />
-          <n-select
-            v-model:value="filters.status"
-            placeholder="状态"
-            clearable
-            :options="statusOptions"
-            style="width: 120px"
-          />
-          <n-select
-            v-model:value="filters.college"
-            placeholder="学院"
-            clearable
-            :options="collegeOptions"
-            style="width: 200px"
-          />
-          <n-button @click="resetFilters">重置</n-button>
-        </n-space>
+      <n-space :size="8" align="center" wrap class="filters">
+        <n-input
+          v-model:value="filters.keyword"
+          size="small"
+          placeholder="用户名 / UID / 事项名称"
+          clearable
+          style="width: 240px"
+        />
+        <n-select
+          v-model:value="filters.status"
+          size="small"
+          placeholder="状态"
+          clearable
+          :options="statusOptions"
+          style="width: 120px"
+        />
+        <n-select
+          v-model:value="filters.college"
+          size="small"
+          placeholder="学院"
+          clearable
+          filterable
+          :consistent-menu-width="false"
+          :options="collegeOptions"
+          style="width: 190px"
+        />
+        <n-button size="small" secondary @click="resetFilters">重置</n-button>
       </n-space>
 
-      <!-- 列表 -->
-      <n-data-table
-        :columns="columns"
-        :data="filteredList"
-        :loading="loading"
-        :pagination="pagination"
-        :row-key="(row: AchievementApplication) => row.id"
-        v-model:checked-row-keys="selectedIds"
-        :scroll-x="1600"
-      />
+      <n-alert v-if="error" type="error" class="mb-3">
+        {{ error }}
+        <n-button text @click="refresh">重试</n-button>
+      </n-alert>
+
+      <div class="oj-paginated-shell">
+        <div
+          class="oj-paginated-body"
+          :style="tableMinHeight ? { minHeight: `${tableMinHeight}px` } : undefined"
+        >
+          <n-data-table
+            size="small"
+            :columns="columns"
+            :data="paginatedList"
+            :loading="loading"
+            :row-key="(row: AchievementApplication) => row.id"
+            v-model:checked-row-keys="selectedIds"
+            :scroll-x="1480"
+          />
+        </div>
+
+        <AdminPagination
+          :page="pagination.page"
+          :page-size="pagination.pageSize"
+          :total="totalCount"
+          :page-sizes="[10, 20, 50]"
+          unit="条申请"
+          @update:page="pagination.onChange"
+          @update:page-size="pagination.onUpdatePageSize"
+        />
+      </div>
     </n-card>
 
-    <!-- 打回原因模态框 -->
+    <n-modal
+      v-model:show="showGrant"
+      preset="card"
+      title="授予成就"
+      :mask-closable="false"
+      style="width: min(500px, 92vw)"
+    >
+      <n-form label-placement="left" :label-width="80">
+        <n-form-item label="获奖账号" required>
+          <n-input v-model:value="grantForm.username" placeholder="请输入登录账号" />
+        </n-form-item>
+        <n-form-item label="成就标题" required>
+          <n-input v-model:value="grantForm.title" placeholder="请输入成就名称" />
+        </n-form-item>
+        <n-form-item label="说明">
+          <n-input type="textarea" v-model:value="grantForm.body" :rows="3" placeholder="可填写奖项说明" />
+        </n-form-item>
+      </n-form>
+      <template #footer>
+        <n-space justify="end">
+          <n-button size="small" @click="showGrant = false">取消</n-button>
+          <n-button size="small" type="primary" :loading="submitting" @click="grant">确认授予</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
     <n-modal
       v-model:show="showRejectModal"
       preset="card"
       title="打回申请"
-      style="width: 500px"
+      style="width: min(500px, 92vw)"
       :mask-closable="false"
     >
       <n-form label-placement="left" :label-width="80">
@@ -64,27 +117,26 @@
           <n-input
             v-model:value="rejectReason"
             type="textarea"
-            placeholder="请输入打回原因，将通过邮件发送给用户"
+            placeholder="请输入打回原因"
             :rows="4"
           />
         </n-form-item>
       </n-form>
       <template #footer>
         <n-space justify="end">
-          <n-button @click="showRejectModal = false">取消</n-button>
-          <n-button type="error" :loading="submitting" @click="handleRejectSubmit">
+          <n-button size="small" @click="showRejectModal = false">取消</n-button>
+          <n-button size="small" type="error" :loading="submitting" @click="handleRejectSubmit">
             确认打回
           </n-button>
         </n-space>
       </template>
     </n-modal>
 
-    <!-- 证明文件预览模态框 -->
     <n-modal
       v-model:show="showFileModal"
       preset="card"
       title="证明文件预览"
-      style="width: 800px; max-width: 90vw"
+      style="width: min(820px, 92vw)"
     >
       <div class="file-preview">
         <img v-if="previewFileType === 'image'" :src="previewFileUrl" alt="证明文件" style="max-width: 100%" />
@@ -96,22 +148,24 @@
 </template>
 
 <script setup lang="ts">
-import { h } from 'vue';
-import { 
-  NButton, NTag, NSpace, NIcon, type DataTableColumns 
-} from 'naive-ui';
-import { 
-  CheckmarkCircleOutline, 
-  EyeOutline
-} from '@vicons/ionicons5';
-import { useRouter } from 'vue-router';
-import { formatFullTime } from '@/composables/useTime';
-import { useAchievementManage, type AchievementApplication } from '@/composables/admin/useAchievementManage';
-
-const router = useRouter();
+import { computed, h } from 'vue'
+import { NButton, NTag, NSpace, NIcon, type DataTableColumns } from 'naive-ui'
+import { CheckmarkCircleOutline, EyeOutline } from '@vicons/ionicons5'
+import { formatFullTime } from '@/composables/useTime'
+import AdminPagination from '@/components/admin/AdminPagination.vue'
+import { calcTableMinHeight } from '@/utils/adminUi'
+import {
+  useAchievementManage,
+  type AchievementApplication,
+} from '@/composables/admin/useAchievementManage'
 
 const {
+  grantForm,
+  showGrant,
+  grant,
   loading,
+  error,
+  refresh,
   submitting,
   selectedIds,
   showRejectModal,
@@ -121,7 +175,8 @@ const {
   previewFileType,
   filters,
   pagination,
-  filteredList,
+  paginatedList,
+  totalCount,
   statusOptions,
   collegeOptions,
   resetFilters,
@@ -129,132 +184,158 @@ const {
   handleApprove,
   openRejectModal,
   handleRejectSubmit,
-  handleBatchApprove
-} = useAchievementManage();
+  handleBatchApprove,
+} = useAchievementManage()
+
+const tableMinHeight = computed(() =>
+  calcTableMinHeight(totalCount.value, pagination.pageSize),
+)
 
 const columns: DataTableColumns<AchievementApplication> = [
   {
     type: 'selection',
-    disabled: (row) => row.status !== 'pending'
+    disabled: (row) => row.status !== 'pending',
   },
   {
     title: 'UID',
     key: 'uid',
-    width: 140,
-    render: (row) => h(
-      'a',
-      {
-        style: { color: '#007BFF', cursor: 'pointer', textDecoration: 'underline' },
-        onClick: () => router.push(`/user/${row.uid}`)
-      },
-      row.uid
-    )
+    width: 84,
+    render: (row) =>
+      h(
+        'a',
+        {
+          href: `/user/${row.uid}`,
+          target: '_blank',
+          class: 'oj-link oj-mono oj-tabular',
+        },
+        row.uid,
+      ),
   },
   {
-    title: '姓名',
+    title: '账号',
     key: 'username',
     width: 120,
-    ellipsis: { tooltip: true }
+    ellipsis: { tooltip: true },
+    render: (row) => h('span', { class: 'oj-mono' }, row.username),
   },
   {
     title: '专业班级',
     key: 'class',
-    width: 150,
-    ellipsis: { tooltip: true }
+    width: 140,
+    ellipsis: { tooltip: true },
+    render: (row) => row.class || '-',
   },
   {
     title: '学院',
     key: 'college',
-    width: 180,
-    ellipsis: { tooltip: true }
+    width: 170,
+    ellipsis: { tooltip: true },
+    render: (row) => row.college || '-',
   },
   {
     title: '比赛/事项名称',
     key: 'title',
-    width: 200,
+    width: 210,
     ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'font-weight: 500' }, row.title)
+    render: (row) => h('span', { style: 'font-weight: 500' }, row.title),
   },
   {
     title: '证明文件',
     key: 'file',
-    width: 100,
+    width: 96,
     align: 'center',
-    render: (row) => h(
-      NButton,
-      {
-        size: 'tiny',
-        secondary: true,
-        type: 'info',
-        onClick: () => handlePreview(row)
-      },
-      { icon: () => h(EyeOutline), default: () => '查看' }
-    )
+    render: (row) =>
+      h(
+        NButton,
+        {
+          size: 'tiny',
+          secondary: true,
+          type: 'info',
+          onClick: () => handlePreview(row),
+        },
+        { icon: () => h(EyeOutline), default: () => '查看' },
+      ),
   },
   {
     title: '详情',
     key: 'description',
     width: 200,
     ellipsis: { tooltip: true },
-    render: (row) => row.description || '-'
+    render: (row) => row.description || '-',
   },
   {
     title: '提交时间',
     key: 'submitTime',
     width: 160,
-    render: (row) => formatFullTime(row.submitTime)
+    render: (row) => h('span', { class: 'oj-tabular' }, formatFullTime(row.submitTime)),
   },
   {
     title: '状态',
     key: 'status',
-    width: 100,
+    width: 88,
+    align: 'center',
     render: (row) => {
-      const type = row.status === 'approved' ? 'success' : row.status === 'rejected' ? 'error' : 'warning';
-      const label = row.status === 'approved' ? '通过' : row.status === 'rejected' ? '打回' : '待处理';
-      return h(NTag, { type, size: 'small', bordered: false }, () => label);
-    }
+      const type = ({ approved: 'success', rejected: 'error', pending: 'warning', revoked: 'default' } as const)[row.status]
+      const label = { approved: '通过', rejected: '打回', pending: '待处理', revoked: '已撤销' }[row.status]
+      return h(NTag, { type, size: 'small', bordered: false }, () => label)
+    },
   },
   {
     title: '操作',
     key: 'actions',
-    width: 100,
+    width: 112,
     fixed: 'right',
     render: (row) => {
-      if (row.status !== 'pending') return null;
-      
-      return h(NSpace, { size: 'small' }, {
-        default: () => [
-          h(
-            NButton,
-            {
-              size: 'tiny',
-              type: 'primary',
-              secondary: true,
-              onClick: () => handleApprove(row)
-            },
-            { default: () => '通过' }
-          ),
-          h(
-            NButton,
-            {
-              size: 'tiny',
-              type: 'error',
-              secondary: true,
-              onClick: () => openRejectModal(row)
-            },
-            { default: () => '打回' }
-          )
-        ]
-      });
-    }
-  }
-];
+      if (row.status !== 'pending') return null
+
+      return h(
+        NSpace,
+        { size: 4 },
+        {
+          default: () => [
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                type: 'success',
+                secondary: true,
+                onClick: () => handleApprove(row),
+              },
+              { default: () => '通过' },
+            ),
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                type: 'error',
+                secondary: true,
+                onClick: () => openRejectModal(row),
+              },
+              { default: () => '打回' },
+            ),
+          ],
+        },
+      )
+    },
+  },
+]
 </script>
 
 <style scoped lang="less">
 .achievement-manage-page {
-  :deep(.n-data-table) {
-    font-size: 13px;
+  .filters {
+    margin-bottom: 12px;
   }
+
+  .mb-3 {
+    margin-bottom: 12px;
+  }
+}
+
+.file-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 160px;
 }
 </style>

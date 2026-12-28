@@ -1,64 +1,62 @@
-import { ref } from 'vue';
+import { query, useData } from '@/utils/api'
+import type { Ranking } from '@/utils/dto'
+import { computed, ref } from 'vue'
 
-export interface RankUser {
-  rank: number;
-  studentId: string;
-  className: string;
-  name: string;
-  solved: number;
-  submitted: number;
-  acceptanceRate: string; // 比率
-  duplicateRate: string;  // 重复率
+interface MetricRanking {
+  id: number
+  username: string
+  name: string
+  class: string
+  points: number
 }
 
-export function useRankList() {
-  const loading = ref(false);
-  const listData = ref<RankUser[]>([]);
-  const total = ref(0);
-  const page = ref(1);
-  const pageSize = ref(20);
+export interface RankUser {
+  uid: number
+  rank: number
+  studentId: string
+  className: string
+  name: string
+  solved?: number
+  submitted?: number
+  acceptanceRate?: string
+  duplicateRate?: string
+  points?: number
+}
 
-  //TODO: 替换真实api
-  const fetchRankList = async (params: any) => {
-    loading.value = true;
-    console.log("Searching Rank with:", params);
-
-    setTimeout(() => {
-      listData.value = Array.from({ length: pageSize.value }, (_, i) => {
-        const rank = (page.value - 1) * pageSize.value + i + 1;
-        const solved = Math.floor(600 - rank * 5 + Math.random() * 10);
-        const submitted = Math.floor(solved * (1.5 + Math.random()));
-        
-        const classNames = ['计算机2101', '人工智能2102', '软件工程2101'];
-
-        return {
-          rank: rank,
-          studentId: `20210${3010100 + i}`,
-          className: classNames[i % 3] as string,
-          name: '某某某',
-          solved: solved,
-          submitted: submitted,
-          acceptanceRate: ((solved / submitted) * 100).toFixed(2) + '%',
-          duplicateRate: (Math.random() * 30).toFixed(2) + '%'
-        };
-      });
-      total.value = 458;
-      loading.value = false;
-    }, 400);
-  };
-
-  const handlePageChange = (p: number) => {
-    page.value = p;
-    // 重新调用 fetch，带上当前的筛选参数
-  };
-
+export function useRankList(filters: () => Record<string, string | undefined>) {
+  const page = ref(1)
+  const pageSize = ref(20)
+  const { data, loading, error, reload } = useData<{ rows: (Ranking | MetricRanking)[]; total: number }>(
+    () => '/rank' + query({ ...filters(), paged: 1, page: page.value, size: pageSize.value }),
+    undefined,
+    { keepPrevious: true },
+  )
+  const percent = (count: number, total: number) =>
+    (total ? (100 * count) / total : 0).toFixed(2) + '%'
+  const listData = computed<RankUser[]>(() =>
+    (data.value?.rows ?? []).map((user, index) => ({
+      rank: (page.value - 1) * pageSize.value + index + 1,
+      uid: user.id,
+      studentId: user.username,
+      className: user.class,
+      name: user.name,
+      ...('points' in user
+        ? { points: user.points }
+        : {
+            solved: user.solved,
+            submitted: user.total,
+            acceptanceRate: percent(user.accepted, user.total),
+            duplicateRate: percent(user.duplicate, user.total),
+          }),
+    })),
+  )
   return {
     loading,
+    error,
+    reload,
     listData,
-    total,
+    total: computed(() => data.value?.total ?? 0),
     page,
     pageSize,
-    fetchRankList,
-    handlePageChange
-  };
+  }
 }

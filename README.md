@@ -1,32 +1,24 @@
-# HnieOJ Frontend
+# HnieOJ Frontend 1.0.0
 
-> ⚠️ **项目状态：开发暂停中 / WIP**
-> HnieOJ 在线评测系统前端仓库。由于个人安排，项目长期内可能无法持续维护。
+这个分支沿用 Vue 3 与 Naive UI 的现有页面，通过同源的 `/api` 对接 [Go 后端](https://github.com/haoran37/HnieOJ-backend/tree/single-host)。先启动后端，然后在本仓库执行 `pnpm install --frozen-lockfile` 和 `pnpm dev`。Vite 默认代理到 `127.0.0.1:8080`。
 
-[API文档](https://s.apifox.cn/91edc2c6-6918-4179-9852-9ec3742377c8)、[后端仓库](https://github.com/haoran37/HnieOJ-backend)、[在线演示](https://haoran37.github.io/HnieOJ/)
-
-## 项目状态
-
-- 当前进度：OJ 端与管理端页面开发基本完成。
-- 待完成项：后端接口对接、联调、性能与体验优化。
-- 当前说明：部分模块仍使用 mock 数据和占位上传地址。
-- 维护节奏：长期内开发会放缓，本 README 用于说明现阶段状态。
+部署时把 `pnpm build` 生成的 `dist` 目录交给 Go 服务托管。服务会处理页面刷新和深链接。单独的静态站点无法处理登录、提交与评测。详见后端 README。
 
 ## 功能概览
 
 ### OJ 端
 
 - 首页、题库、题目详情与提交流程
-- 题单、比赛、作业
+- 题单、比赛报名与取消、作业
 - 提交状态列表与详情
-- 排行榜、新闻、讨论区
-- 用户中心、Wiki、探索页
+- 排行榜、公告、讨论区
+- 用户中心、个人消息、资料审核、成就申请与账号设置
 
 ### 管理端
 
 - 仪表盘
-- 内容管理（公告 / 新闻 / 通知）
-- 用户管理（列表 / 注册申请 / 资料变更 / 权限）
+- 内容管理（公告 / 通知）
+- 用户管理（列表 / 注册申请 / 资料变更 / 成就审核 / 权限）
 - 题目、题单、比赛、作业管理
 - 讨论与系统管理
 
@@ -87,17 +79,16 @@ src/
 
 ## 开发说明
 
-- 请勿手动修改自动生成文件：`auto-imports.d.ts`、`components.d.ts`。
-- 后端联调阶段将逐步把 composables 中的 mock 逻辑替换为真实 API。
-- 提交 PR 前至少执行：`pnpm type-check` 与 `pnpm lint`。
+- 接口封装在 `src/utils/api.ts`，数据类型在 `src/utils/dto.ts`。页面逻辑按功能放在 `src/composables`。
+- 初始化时使用 `/api/me` 恢复登录。写请求使用同源会话和 `X-OJ-Request`。部署时保留 `/api` 路径。
+- 本地可用 `pnpm type-check`、`pnpm exec eslint . --quiet` 和 `pnpm lint:encoding` 检查代码。
+- `scripts/*.cjs` 是浏览器回归脚本，`playwright-core` 已包含在开发依赖中。每个脚本需要一个使用新数据库、监听 `127.0.0.1:8080` 的后端，初始管理员密码为 `test-only-123`、注册策略为 `open`；可用 `OJ_BROWSER_EXE` 指定本机 Chromium/Edge。`usage-completeness-smoke.cjs` 覆盖置顶资讯、通知撤回、比赛取消报名、成就证明和审核反馈。
+- 比赛报名、题单、作业和后台编辑的字段以 `src/composables/admin/activity.ts` 与 `src/utils/dto.ts` 为准。修改界面时保留现有 API 字段、权限边界和用户可见的状态含义。
+- 页面和比赛模式不依赖外部字体或默认头像。题目导出支持 JSON 和含题面图片、测试点的 ZIP；批量导入支持当前 JSON、ZIP 及旧版 HNIEOJ ZIP，遇到冲突时整批取消。成就申请必须附本人图片或 PDF 证明。远程评测与第三方账号绑定仍留待后续。
 
-## 里程碑计划
+## Markdown 图片
 
-- [ ] 对接鉴权与后端业务接口
-- [ ] 替换 mock 数据并完成全链路联调
-- [ ] 完善错误处理与边界状态体验
-- [ ] 优化首屏性能与构建体积
-- [ ] 补充测试与部署文档
+上传、粘贴或拖入图片后，编辑器会插入 `![图片](/api/resources/123 "width=100% align=center")`。宽度支持 1% 至 100% 或 1px 至 4096px，对齐方式可填 left、center 或 right。执行 `node scripts/markdown-images-smoke.mjs` 可独立检查编辑器与预览。
 
 ## 许可证
 

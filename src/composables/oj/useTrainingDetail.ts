@@ -1,70 +1,172 @@
-import { ref } from 'vue';
+import { onScopeDispose, ref } from 'vue'
+import { api, message } from '@/utils/api'
+import type { ActivityDetail } from '@/utils/dto'
+import { levels } from '@/utils/dto'
+import type { ProblemRow } from '@/types/problem'
+
+export interface TrainingProblemItem extends ProblemRow {
+  displayId: string
+  color: string
+  score: number
+  solved: boolean
+}
 
 export interface TrainingDetail {
-  id: string;
-  title: string;
-  description: string; // Markdown
-  problemCount: number;
-  favoriteCount: number;
-  creator: string;
-  type: 'OFFICIAL' | 'USER'; // 官方 or 用户
-  rating: number; // 评分
-  userProgress: number; // 用户完成度（0~100）
-  isFavorite: boolean; // 是否已收藏
+  id: string
+  title: string
+  description: string
+  problemCount: number
+  solvedCount: number
+  favoriteCount: number
+  creator: string
+  type: 'OFFICIAL' | 'USER'
+  rating: number
+  ratingCount: number
+  myRating: number
+  userProgress: number
+  isFavorite: boolean
+  locked: boolean
+  joined: boolean
 }
 
 export function useTrainingDetail() {
-  const loading = ref(false);
+  const loading = ref(false)
+  const favoriteLoading = ref(false)
+  const ratingLoading = ref(false)
+  const problems = ref<TrainingProblemItem[]>([])
+
   const detail = ref<TrainingDetail>({
     id: '',
     title: '',
     description: '',
     problemCount: 0,
+    solvedCount: 0,
     favoriteCount: 0,
     creator: '',
-    type: 'USER',
+    type: 'OFFICIAL',
     rating: 0,
+    ratingCount: 0,
+    myRating: 0,
     userProgress: 0,
-    isFavorite: false
-  });
+    isFavorite: false,
+    locked: false,
+    joined: false,
+  })
 
-  //TODO: 替换真实api
-  const fetchTrainingDetail = async (trainingId: string) => {
-    loading.value = true;
-    console.log(`API: GET /api/trainings/${trainingId}/information`);
+  let controller: AbortController | undefined
+  let requestSeq = 0
+  let disposed = false
 
-    // 模拟 API 延迟
-    setTimeout(() => {
+  const fetchTrainingDetail = async (id: string) => {
+    if (!id || disposed) return
+    controller?.abort()
+    const current = new AbortController()
+    controller = current
+    const seq = ++requestSeq
+    loading.value = true
+
+    try {
+      const { activity: a, problems: rawProblems = [] } = await api<ActivityDetail>(
+        '/activities/' + encodeURIComponent(id),
+        undefined,
+        'GET',
+        current.signal,
+      )
+      if (current.signal.aborted || seq !== requestSeq) return
+
       detail.value = {
-        id: trainingId,
-        title: trainingId === '1001' ? '动态规划入门精选' : '图论算法进阶',
-        description: `
-## 题单介绍
-这是一个专门为 **动态规划 (DP)** 初学者准备的题单。
+        id: String(a.id),
+        title: a.title,
+        description: a.body,
+        problemCount: a.count,
+        solvedCount: a.solved,
+        favoriteCount: a.favorites,
+        creator: a.source || a.author || 'HNIEOJ',
+        type: a.scope === 'USER' ? 'USER' : 'OFFICIAL',
+        rating: a.rating ?? 0,
+        ratingCount: a.ratingCount ?? 0,
+        myRating: a.myRating ?? 0,
+        isFavorite: a.favorite,
+        userProgress: Math.round((100 * a.solved) / Math.max(a.count, 1)),
+        locked: a.locked,
+        joined: a.joined,
+      }
 
-### 包含内容
-- 线性 DP
-- 背包问题
-- 区间 DP
+      problems.value = rawProblems.map((p) => ({
+        id: p.id,
+        title: p.title,
+        tags: p.tags || [],
+        difficulty: levels[p.difficulty] || '',
+        accepted: p.accepted,
+        submitted: p.submitted,
+        total: p.submitted,
+        passRate: p.submitted ? Math.round((p.accepted * 100) / p.submitted) : 0,
+        rate: p.submitted ? ((p.accepted / p.submitted) * 100).toFixed(1) + '%' : '—',
+        displayId: p.displayId,
+        color: p.color,
+        score: p.score,
+        solved: p.solved,
+      }))
+    } catch (err) {
+      if (!current.signal.aborted && seq === requestSeq) {
+        message.error((err as Error).message)
+      }
+    } finally {
+      if (!current.signal.aborted && seq === requestSeq) {
+        loading.value = false
+      }
+    }
+  }
 
-### 练习建议
-建议按顺序刷题，每道题都尽量独立思考 30 分钟以上。
-        `,
-        problemCount: 25,
-        favoriteCount: 1024,
-        creator: 'HNIEOJ',
-        type: 'OFFICIAL',
-        rating: 4.5,
-        userProgress: 68.5,
-        isFavorite: false
-      };
-      loading.value = false;
-    }, 400);
-  };
+  const toggleFavorite = async (): Promise<boolean | null> => {
+    if (!detail.value.id || favoriteLoading.value) return null
+    const nextFavorite = !detail.value.isFavorite
+    favoriteLoading.value = true
+    try {
+      await api('/activities/' + encodeURIComponent(detail.value.id) + '/favorite', {
+        favorite: nextFavorite,
+      })
+      detail.value.isFavorite = nextFavorite
+      detail.value.favoriteCount = Math.max(
+        0,
+        detail.value.favoriteCount + (nextFavorite ? 1 : -1),
+      )
+      return nextFavorite
+    } finally {
+      favoriteLoading.value = false
+    }
+  }
+
+  const submitRating = async (score: number) => {
+    if (!detail.value.id || ratingLoading.value) return null
+    ratingLoading.value = true
+    try {
+      const res = await api<{ rating: number; ratingCount: number; myRating: number }>(
+        '/activities/' + encodeURIComponent(detail.value.id) + '/rating',
+        { rating: score },
+      )
+      detail.value.rating = res.rating
+      detail.value.ratingCount = res.ratingCount
+      detail.value.myRating = res.myRating
+      return res
+    } finally {
+      ratingLoading.value = false
+    }
+  }
+
+  onScopeDispose(() => {
+    disposed = true
+    controller?.abort()
+  })
 
   return {
     loading,
+    favoriteLoading,
+    ratingLoading,
     detail,
-    fetchTrainingDetail
-  };
+    problems,
+    fetchTrainingDetail,
+    toggleFavorite,
+    submitRating,
+  }
 }

@@ -1,102 +1,134 @@
-import { ref } from 'vue';
+import { allPages, loadData } from '@/utils/api'
+import type { Activity } from '@/utils/dto'
+import { computed, ref } from 'vue'
 
 export interface Contest {
-  id: string;
-  title: string;
-  tags: string[];
-  source: string;
-  beginTime: string; // ISO string
-  endTime: string;   // ISO string
-  participantCount: number;
-  type: 'INTERNAL' | 'EXTERNAL' | 'USER'; // 校内 | 校外 | 自主
+  id: string
+  title: string
+  tags: string[]
+  source: string
+  beginTime: string // ISO string
+  endTime: string // ISO string
+  participantCount: number
+  favorite: boolean
+  link: string
+  type: 'INTERNAL' | 'EXTERNAL' | 'USER' // 校内 | 校外 | 自主
 }
 
-export function useContests() {
-  const loading = ref(false);
-  const activeTab = ref<'INTERNAL' | 'EXTERNAL' | 'USER'>('INTERNAL');
-  const page = ref(1);
-  const total = ref(0);
-  const contestList = ref<Contest[]>([]);
+export type ContestScope = 'INTERNAL' | 'EXTERNAL' | 'USER'
 
-  //TODO: 替换真实api
-  const fetchContests = async () => {
-    loading.value = true;
-    try {
-      console.log(`Fetching contests: Type=${activeTab.value}, Page=${page.value}`);
-      
-      // 模拟 API 延迟
-      setTimeout(() => {
-        const now = Date.now();
-        const oneDay = 86400000;
+function dedupeTags(raw: string[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of raw) {
+    const trimmed = item?.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+  }
+  return result
+}
 
-        // 模拟生成数据
-        contestList.value = Array.from({ length: 10 }, (_, i) => {
-          const id = (page.value - 1) * 10 + i;
-          
-          // 随机生成时间状态：0-未开始，1-进行中，2-已结束
-          const stateRandom = Math.random();
-          let begin, end;
+function contestStatusBucket(a: Activity, now: number): number {
+  const startMs = a.start * 1000
+  const endMs = a.end * 1000
+  if (startMs > now) return 1 // 未开始
+  if (endMs > 0 && endMs <= now) return 2 // 已结束
+  return 0 // 进行中
+}
 
-          if (stateRandom < 0.33) {
-            // 未开始 (未来 1-10 天)
-            begin = new Date(now + oneDay * (Math.random() * 10 + 1)).toISOString();
-            end = new Date(new Date(begin).getTime() + oneDay * 0.2).toISOString();
-          } else if (stateRandom < 0.66) {
-            // 进行中 (开始于过去，结束于未来)
-            begin = new Date(now - oneDay * 0.1).toISOString();
-            end = new Date(now + oneDay * 0.4).toISOString();
-          } else {
-            // 已结束
-            end = new Date(now - oneDay * (Math.random() * 5 + 1)).toISOString();
-            begin = new Date(new Date(end).getTime() - oneDay * 0.2).toISOString();
-          }
+function sortActivities(rows: Activity[]): Activity[] {
+  const now = Date.now()
+  return [...rows].sort((a, b) => {
+    const bucketA = contestStatusBucket(a, now)
+    const bucketB = contestStatusBucket(b, now)
+    if (bucketA !== bucketB) return bucketA - bucketB
 
-          return {
-            id: String(id),
-            title: activeTab.value === 'INTERNAL' 
-              ? `HNIE 第 ${20 + id} 届程序设计校赛` 
-              : activeTab.value === 'EXTERNAL' 
-                ? `Codeforces Round #${900 + id} (Div. 2)`
-                : `用户 User_${id} 的个人练习赛`,
-            tags: activeTab.value === 'INTERNAL' 
-              ? ['校赛', 'ICPC规则', '团队赛'] 
-              : ['Rated', 'Div.2', 'Solo'],
-            source: activeTab.value === 'INTERNAL' ? 'HNIEOJ' : 'Codeforces',
-            beginTime: begin,
-            endTime: end,
-            participantCount: Math.floor(Math.random() * 500) + 50,
-            type: activeTab.value
-          };
-        });
-        
-        total.value = 45;
-        loading.value = false;
-      }, 600);
-    } catch (e) {
-      console.error(e);
-      loading.value = false;
+    const startA = a.start * 1000
+    const startB = b.start * 1000
+    const endA = a.end * 1000
+    const endB = b.end * 1000
+
+    if (bucketA === 0) {
+      // 进行中：最先结束排前，其次开始时间升序
+      const effEndA = endA > 0 ? endA : Number.MAX_SAFE_INTEGER
+      const effEndB = endB > 0 ? endB : Number.MAX_SAFE_INTEGER
+      if (effEndA !== effEndB) return effEndA - effEndB
+      if (startA !== startB) return startA - startB
+    } else if (bucketA === 1) {
+      // 未开始：最先开始排前，其次结束时间升序
+      if (startA !== startB) return startA - startB
+      if (endA !== endB) return endA - endB
+    } else {
+      // 已结束：最近结束排前，其次开始时间降序
+      if (endA !== endB) return endB - endA
+      if (startA !== startB) return startB - startA
     }
-  };
+    return b.id - a.id
+  })
+}
 
-  const handleTabChange = (tab: 'INTERNAL' | 'EXTERNAL' | 'USER') => {
-    activeTab.value = tab;
-    page.value = 1;
-    fetchContests();
-  };
+export function useContests(initialTab: ContestScope = 'INTERNAL') {
+  const loading = ref(false)
+  const activeTab = ref<ContestScope>(initialTab)
+  const page = ref(1)
+  const pageSize = ref(10)
+  const allContests = ref<Contest[]>([])
+  let reqId = 0
+
+  const total = computed(() => allContests.value.length)
+  const contestList = computed(() => {
+    const start = (page.value - 1) * pageSize.value
+    return allContests.value.slice(start, start + pageSize.value)
+  })
+
+  const fetchContests = () => {
+    const currentId = ++reqId
+    return loadData(loading, async () => {
+      const targetTab = activeTab.value
+      const rows = await allPages<Activity>('/activities', {
+        kind: 'contest',
+        scope: targetTab,
+      })
+      if (currentId !== reqId) return
+      const sorted = sortActivities(rows)
+      allContests.value = sorted.map((a) => ({
+        id: String(a.id),
+        title: a.title,
+        tags: dedupeTags([a.rule, a.teamSize > 1 ? '团队赛' : '个人赛', ...(a.tags || [])]),
+        source: a.source || a.class || 'HNIEOJ',
+        beginTime: new Date(a.start * 1000).toISOString(),
+        endTime: new Date(a.end * 1000).toISOString(),
+        link: a.link,
+        favorite: a.favorite,
+        participantCount: a.participants,
+        type: targetTab,
+      }))
+    })
+  }
+
+  const handleTabChange = (tab: ContestScope) => {
+    if (activeTab.value === tab && page.value === 1) return
+    activeTab.value = tab
+    page.value = 1
+    fetchContests()
+  }
 
   const handlePageChange = (p: number) => {
-    page.value = p;
-    fetchContests();
-  };
+    page.value = p
+  }
 
   return {
     loading,
     activeTab,
     page,
+    pageSize,
     total,
     contestList,
     fetchContests,
     handleTabChange,
-    handlePageChange
-  };
+    handlePageChange,
+  }
 }

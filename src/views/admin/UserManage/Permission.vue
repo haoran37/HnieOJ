@@ -1,42 +1,52 @@
 <template>
   <div class="permission-manage">
     <n-card title="权限管理" :bordered="false">
-      <!-- 顶部操作栏 -->
-      <n-space class="mb-4" justify="end">
-        <n-button type="primary" @click="openAddModal">
-          添加权限用户
-        </n-button>
-        <n-button 
-          type="error" 
-          :disabled="selectedUserIds.length === 0"
-          @click="handleBatchDelete"
+      <template #header-extra>
+        <n-space :size="8">
+          <n-button size="small" type="primary" @click="openAddModal">
+            添加权限用户
+          </n-button>
+          <n-button
+            size="small"
+            type="error"
+            secondary
+            :disabled="selectedUserIds.length === 0"
+            @click="handleBatchDelete"
+          >
+            批量删除权限
+          </n-button>
+        </n-space>
+      </template>
+
+      <n-alert v-if="error" type="error" class="mb-3">
+        {{ error }}
+        <n-button text @click="fetchPermissionUsers">重试</n-button>
+      </n-alert>
+
+      <div class="oj-paginated-shell">
+        <div
+          class="oj-paginated-body"
+          :style="tableMinHeight ? { minHeight: `${tableMinHeight}px` } : undefined"
         >
-          批量删除权限
-        </n-button>
-      </n-space>
+          <n-data-table
+            size="small"
+            :columns="columns"
+            :data="permissionUserList"
+            :loading="loading"
+            :row-key="(row: PermissionUserItem) => row.uid"
+            :checked-row-keys="selectedUserIds"
+            :scroll-x="1300"
+            @update:checked-row-keys="handleCheck"
+          />
+        </div>
 
-      <!-- 权限用户列表 -->
-      <n-data-table
-        :columns="columns"
-        :data="permissionUserList"
-        :loading="loading"
-        :row-key="(row) => row.uid"
-        @update:checked-row-keys="handleCheck"
-        :scroll-x="1200"
-        class="mt-4"
-      />
-
-      <!-- 分页 -->
-      <div class="pagination-container">
-        <n-pagination
-          v-model:page="pagination.page"
-          v-model:page-size="pagination.pageSize"
-          :item-count="pagination.itemCount"
-          :page-sizes="[10, 20, 50]"
-          show-size-picker
-          show-quick-jumper
+        <AdminPagination
+          :page="pagination.page"
+          :page-size="pagination.pageSize"
+          :total="pagination.itemCount"
+          unit="位成员"
           @update:page="pagination.onChange"
-          @update:page-size="pagination.onChange"
+          @update:page-size="handlePageSizeChange"
         />
       </div>
     </n-card>
@@ -46,64 +56,89 @@
       v-model:show="showAddModal"
       preset="card"
       title="添加权限用户"
-      style="width: 800px"
+      :mask-closable="false"
+      style="width: min(800px, 92vw)"
     >
-      <n-space vertical size="large">
-        <!-- 搜索区域 -->
+      <n-space vertical :size="14">
         <n-input-group>
-          <n-input 
-            v-model:value="searchQuery" 
-            placeholder="请输入UID或姓名搜索" 
-            @keyup.enter="handleSearch"
+          <n-input
+            v-model:value="searchQuery"
+            size="small"
+            clearable
+            placeholder="请输入 UID、账号或姓名搜索"
+            @keyup.enter="triggerSearch"
+            @clear="triggerSearch"
           />
-          <n-button type="primary" @click="handleSearch" :loading="searchLoading">
+          <n-button size="small" type="primary" :loading="searchLoading" @click="triggerSearch">
             搜索
           </n-button>
         </n-input-group>
 
-        <!-- 搜索结果表格 -->
         <n-data-table
+          size="small"
           :columns="searchColumns"
           :data="searchResultList"
           :loading="searchLoading"
-          :row-key="(row) => row.uid"
+          :row-key="(row: SearchUserItem) => row.uid"
+          :checked-row-keys="selectedSearchUserIds"
+          :max-height="300"
+          :scroll-x="680"
           @update:checked-row-keys="handleSearchCheck"
-          max-height="300"
         />
 
-        <!-- 搜索分页 -->
-        <div class="pagination-container">
+        <div class="modal-pager-row">
+          <span class="selected-hint oj-tabular">已选 {{ selectedSearchUserIds.length }} 人</span>
           <n-pagination
-            v-model:page="searchPagination.page"
-            v-model:page-size="searchPagination.pageSize"
+            :page="searchPagination.page"
+            :page-size="searchPagination.pageSize"
             :item-count="searchPagination.itemCount"
             simple
             @update:page="searchPagination.onChange"
           />
         </div>
 
-        <!-- 权限选择 -->
-        <n-form-item label="赋予权限">
-          <n-select
-            v-model:value="selectedPermission"
-            :options="roleOptions"
-            placeholder="请选择权限"
-          />
-        </n-form-item>
+        <n-form label-placement="left" :label-width="80">
+          <n-form-item label="赋予权限" required>
+            <n-select
+              v-model:value="selectedPermission"
+              size="small"
+              :options="roleOptions"
+              placeholder="请选择权限角色"
+            />
+          </n-form-item>
+          <n-form-item
+            v-if="selectedPermission === UserRole.TA || selectedPermission === UserRole.TEACHER"
+            label="负责班级"
+            style="margin-bottom: 0"
+          >
+            <n-select
+              v-model:value="selectedAddClassIds"
+              size="small"
+              multiple
+              filterable
+              clearable
+              :consistent-menu-width="false"
+              :options="classOptions"
+              placeholder="可选：直接绑定负责班级（支持跨学院/年级）"
+            />
+          </n-form-item>
+        </n-form>
+      </n-space>
 
-        <!-- 底部按钮 -->
+      <template #footer>
         <n-space justify="end">
-          <n-button @click="showAddModal = false">取消</n-button>
-          <n-button 
-            type="primary" 
-            :loading="submitting" 
-            @click="handleAddSubmit"
+          <n-button size="small" @click="showAddModal = false">取消</n-button>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="submitting"
             :disabled="selectedSearchUserIds.length === 0 || !selectedPermission"
+            @click="handleAddSubmit"
           >
             确认添加
           </n-button>
         </n-space>
-      </n-space>
+      </template>
     </n-modal>
 
     <!-- 编辑权限模态框 -->
@@ -111,25 +146,77 @@
       v-model:show="showEditModal"
       preset="card"
       title="修改用户权限"
-      style="width: 400px"
+      :mask-closable="false"
+      style="width: min(500px, 92vw)"
     >
-      <n-form>
+      <n-form label-placement="left" :label-width="80" size="small">
         <n-form-item label="用户">
-          <n-input :value="`${editForm.username} (${editForm.uid})`" disabled />
+          <n-input
+            :value="`${editForm.name || editForm.username} (${editForm.username}, UID ${editForm.uid})`"
+            disabled
+          />
         </n-form-item>
-        <n-form-item label="权限">
+        <n-form-item label="权限" required>
           <n-select
             v-model:value="editForm.role"
             :options="roleOptions"
             placeholder="请选择权限"
           />
         </n-form-item>
+        <n-form-item
+          v-if="editForm.role === UserRole.TA || editForm.role === UserRole.TEACHER"
+          label="负责班级"
+        >
+          <n-select
+            v-model:value="editForm.classIds"
+            multiple
+            filterable
+            clearable
+            :consistent-menu-width="false"
+            :options="classOptions"
+            placeholder="选择负责班级（留空表示解绑全部）"
+          />
+        </n-form-item>
       </n-form>
       <template #footer>
         <n-space justify="end">
-          <n-button @click="showEditModal = false">取消</n-button>
-          <n-button type="primary" :loading="submitting" @click="handleEditSubmit">
+          <n-button size="small" @click="showEditModal = false">取消</n-button>
+          <n-button size="small" type="primary" :loading="submitting" @click="handleEditSubmit">
             确认修改
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 绑定负责班级模态框 -->
+    <n-modal
+      v-model:show="showBindModal"
+      preset="card"
+      title="绑定负责班级"
+      :mask-closable="false"
+      style="width: min(680px, 92vw)"
+    >
+      <n-space vertical :size="12">
+        <n-alert type="info" :bordered="false">
+          当前成员：<strong>{{ bindForm.name || bindForm.username }}</strong>（{{ bindForm.username }}，{{
+            getRoleLabel(bindForm.role)
+          }}）。支持跨学院、跨年级多选绑定；保存后会立即生效并向该成员发送通知。
+        </n-alert>
+        <n-transfer
+          v-model:value="bindForm.classIds"
+          :options="classOptions"
+          source-title="可选班级"
+          target-title="已绑定班级"
+          filterable
+          virtual-scroll
+          style="height: 360px"
+        />
+      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button size="small" @click="showBindModal = false">取消</n-button>
+          <n-button size="small" type="primary" :loading="submitting" @click="handleBindSubmit">
+            保存绑定
           </n-button>
         </n-space>
       </template>
@@ -138,169 +225,261 @@
 </template>
 
 <script lang="ts" setup>
-import { h } from 'vue';
-import { 
-  NCard, NSpace, NButton, NDataTable, NPagination, NModal, 
-  NInput, NInputGroup, NSelect, NForm, NFormItem, NTag, NA 
-} from 'naive-ui';
-import type { DataTableColumns } from 'naive-ui';
-import { usePermissionManage, type PermissionUserItem, type SearchUserItem } from '@/composables/admin/usePermissionManage';
-import { UserRole } from '@/stores/userStore';
+import { computed, h, onMounted } from 'vue'
+import {
+  NCard,
+  NSpace,
+  NButton,
+  NDataTable,
+  NPagination,
+  NModal,
+  NInput,
+  NInputGroup,
+  NSelect,
+  NForm,
+  NFormItem,
+  NTag,
+  NTooltip,
+  NTransfer,
+  NAlert,
+} from 'naive-ui'
+import type { DataTableColumns } from 'naive-ui'
+import AdminPagination from '@/components/admin/AdminPagination.vue'
+import { calcTableMinHeight, getRoleLabel, getRoleTagType } from '@/utils/adminUi'
+import { UserRole } from '@/stores/userStore'
+import {
+  usePermissionManage,
+  type PermissionUserItem,
+  type SearchUserItem,
+} from '@/composables/admin/usePermissionManage'
 
 const {
   loading,
+  error,
   searchLoading,
   submitting,
   showAddModal,
   showEditModal,
+  showBindModal,
+  classOptions,
   searchQuery,
   searchResultList,
   searchPagination,
   selectedSearchUserIds,
   selectedPermission,
+  selectedAddClassIds,
   permissionUserList,
   pagination,
+  handlePageSizeChange,
   selectedUserIds,
   editForm,
+  bindForm,
   roleOptions,
-  handleSearch,
+  fetchPermissionUsers,
+  triggerSearch,
   openAddModal,
   handleAddSubmit,
   openEditModal,
   handleEditSubmit,
+  openBindModal,
+  handleBindSubmit,
   handleDelete,
-  handleBatchDelete
-} = usePermissionManage();
+  handleBatchDelete,
+} = usePermissionManage()
 
-// 处理主表格复选
+const tableMinHeight = computed(() =>
+  calcTableMinHeight(pagination.itemCount, pagination.pageSize),
+)
+
 const handleCheck = (rowKeys: (string | number)[]) => {
-  selectedUserIds.value = rowKeys.map(String);
-};
+  selectedUserIds.value = rowKeys.map(String)
+}
 
-// 处理搜索表格复选
 const handleSearchCheck = (rowKeys: (string | number)[]) => {
-  selectedSearchUserIds.value = rowKeys.map(String);
-};
+  selectedSearchUserIds.value = rowKeys.map(String)
+}
 
-// 角色标签颜色映射
-const getRoleType = (role: UserRole) => {
-  switch (role) {
-    case UserRole.ROOT: return 'error';
-    case UserRole.ADMIN: return 'warning';
-    case UserRole.TEACHER: return 'success';
-    case UserRole.TA: return 'info';
-    default: return 'default';
-  }
-};
+onMounted(() => {
+  void fetchPermissionUsers()
+})
 
-// 主表格列定义
 const columns: DataTableColumns<PermissionUserItem> = [
   { type: 'selection' },
   {
     title: 'UID',
     key: 'uid',
-    width: 150,
+    width: 78,
     render(row) {
       return h(
-        NA,
+        'a',
         {
-          href: `/user/${row.uid}`, // 假设用户详情页路由
+          href: `/user/${row.uid}`,
           target: '_blank',
-          style: { color: '#007BFF', textDecoration: 'none' }
+          class: 'oj-link oj-mono oj-tabular',
         },
-        { default: () => row.uid }
-      );
-    }
+        row.uid,
+      )
+    },
   },
-  { title: '姓名', key: 'username', width: 120 },
-  { title: '专业班级', key: 'majorClass', width: 150 },
-  { title: '学院', key: 'college', width: 200 },
-  { title: '邮箱', key: 'email', width: 200 },
-  { title: '手机号', key: 'phone', width: 150 },
+  {
+    title: '登录账号',
+    key: 'username',
+    width: 132,
+    ellipsis: { tooltip: true },
+    render: (row) => h('span', { class: 'oj-mono' }, row.username),
+  },
+  {
+    title: '姓名',
+    key: 'name',
+    width: 100,
+    ellipsis: { tooltip: true },
+    render: (row) => row.name || '-',
+  },
+  { title: '专业班级', key: 'majorClass', width: 120, ellipsis: { tooltip: true }, render: (row) => row.majorClass || '-' },
+  { title: '学院', key: 'college', width: 140, ellipsis: { tooltip: true }, render: (row) => row.college || '-' },
   {
     title: '角色',
     key: 'role',
-    width: 100,
+    width: 84,
+    align: 'center',
     render(row) {
       return h(
         NTag,
-        { type: getRoleType(row.role), bordered: false },
-        { default: () => row.role }
-      );
-    }
+        { size: 'small', type: getRoleTagType(row.role), bordered: false },
+        { default: () => getRoleLabel(row.role) },
+      )
+    },
   },
+  {
+    title: '负责班级',
+    key: 'boundClasses',
+    minWidth: 210,
+    render(row) {
+      if (row.role === UserRole.ADMIN || row.role === UserRole.ROOT) {
+        return h('span', { class: 'muted-cell' }, '全局权限')
+      }
+      if (!row.boundClasses.length) {
+        return h('span', { class: 'muted-cell' }, '未绑定')
+      }
+      const visible = row.boundClasses.slice(0, 2)
+      const rest = row.boundClasses.slice(2)
+      return h(
+        NSpace,
+        { size: 4, align: 'center', wrap: false },
+        () => [
+          ...visible.map((c) =>
+            h(NTag, { size: 'small', bordered: false, class: 'class-tag' }, () => c.name),
+          ),
+          rest.length
+            ? h(
+                NTooltip,
+                null,
+                {
+                  trigger: () => h(NTag, { size: 'small', bordered: false }, () => `+${rest.length}`),
+                  default: () => rest.map((c) => `${c.college} / ${c.grade} / ${c.name}`).join('、'),
+                },
+              )
+            : null,
+        ],
+      )
+    },
+  },
+  { title: '邮箱', key: 'email', width: 170, ellipsis: { tooltip: true }, render: (row) => row.email || '-' },
   {
     title: '操作',
     key: 'actions',
-    width: 140,
+    width: 196,
     fixed: 'right',
     render(row) {
-      return h(NSpace, {}, {
+      const canBind = row.role === UserRole.TA || row.role === UserRole.TEACHER
+      return h(NSpace, { size: 6 }, {
         default: () => [
+          canBind
+            ? h(
+                NButton,
+                {
+                  size: 'tiny',
+                  type: 'info',
+                  secondary: true,
+                  onClick: () => openBindModal(row),
+                },
+                { default: () => '绑定班级' },
+              )
+            : null,
           h(
             NButton,
             {
-              size: 'small',
+              size: 'tiny',
               type: 'primary',
               secondary: true,
-              onClick: () => openEditModal(row)
+              onClick: () => openEditModal(row),
             },
-            { default: () => '编辑' }
+            { default: () => '编辑' },
           ),
           h(
             NButton,
             {
-              size: 'small',
+              size: 'tiny',
               type: 'error',
               secondary: true,
-              onClick: () => handleDelete(row)
+              onClick: () => handleDelete(row),
             },
-            { default: () => '删除' }
-          )
-        ]
-      });
-    }
-  }
-];
+            { default: () => '删除' },
+          ),
+        ],
+      })
+    },
+  },
+]
 
-// 搜索表格列定义
 const searchColumns: DataTableColumns<SearchUserItem> = [
   { type: 'selection' },
-  { title: 'UID', key: 'uid', width: 150 },
-  { title: '姓名', key: 'username', width: 120 },
-  { title: '专业班级', key: 'majorClass', width: 150 },
-  { title: '学院', key: 'college', width: 200 },
+  { title: 'UID', key: 'uid', width: 76, render: (row) => h('span', { class: 'oj-mono oj-tabular' }, row.uid) },
+  { title: '登录账号', key: 'username', width: 130, ellipsis: { tooltip: true }, render: (row) => h('span', { class: 'oj-mono' }, row.username) },
+  { title: '姓名', key: 'name', width: 100, ellipsis: { tooltip: true }, render: (row) => row.name || '-' },
+  { title: '专业班级', key: 'majorClass', width: 120, ellipsis: { tooltip: true }, render: (row) => row.majorClass || '-' },
+  { title: '学院', key: 'college', width: 140, ellipsis: { tooltip: true }, render: (row) => row.college || '-' },
   {
     title: '当前角色',
     key: 'role',
-    width: 120,
+    width: 88,
+    align: 'center',
     render(row) {
       return h(
         NTag,
-        { type: getRoleType(row.role), bordered: false },
-        { default: () => row.role }
-      );
-    }
-  }
-];
+        { size: 'small', type: getRoleTagType(row.role), bordered: false },
+        { default: () => getRoleLabel(row.role) },
+      )
+    },
+  },
+]
 </script>
 
 <style scoped lang="less">
-.mb-4 {
-  margin-bottom: 16px;
+.mb-3 {
+  margin-bottom: 12px;
 }
 
-.mt-4 {
-  margin-top: 16px;
-}
-
-.pagination-container {
+.modal-pager-row {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+
+  .selected-hint {
+    font-size: 13px;
+    color: var(--oj-text-secondary);
+  }
 }
 
-:deep(.n-data-table .n-data-table-wrapper) {
-  overflow-x: auto;
+:deep(.muted-cell) {
+  color: var(--oj-text-tertiary);
+  font-size: 12.5px;
+}
+
+:deep(.class-tag) {
+  background: var(--oj-bg-muted);
+  border: 1px solid var(--oj-border-color);
+  color: var(--oj-text-secondary);
 }
 </style>

@@ -1,382 +1,439 @@
 <template>
-  <div class="discuss-detail-container">
-    <n-spin :show="loading">
-      
-      <div class="page-header-card" v-if="post">
-        <div class="header-left">
-          <h1 class="page-title">{{ post.title }}</h1>
-          <div class="tags-row">
-            <n-tag v-for="tag in post.tags" :key="tag" size="small" :bordered="false" type="info" class="tag">
-              {{ tag }}
-            </n-tag>
-          </div>
+  <n-result
+    v-if="error || (!loading && !post)"
+    status="error"
+    title="无法查看讨论"
+    :description="error || '该内容不是讨论帖'"
+  >
+    <template #footer>
+      <n-space justify="center">
+        <n-button @click="router.push('/discuss')">返回讨论版</n-button>
+        <n-button v-if="error" type="primary" @click="reloadPost">重试</n-button>
+      </n-space>
+    </template>
+  </n-result>
+  <n-spin v-else :show="loading">
+    <div v-if="post" class="discuss-detail-container">
+      <header class="oj-page-banner">
+        <div class="trail">
+          <router-link to="/discuss">讨论版</router-link>
+          <span>{{ post.problem ? '题目讨论' : '站内事务' }}</span>
+          <router-link
+            v-if="post.problem"
+            class="oj-mono"
+            :to="'/problem/' + encodeURIComponent(post.problem)"
+          >
+            {{ post.problem }}
+          </router-link>
+          <n-tag v-if="!post.published" size="small" type="warning">已下架</n-tag>
         </div>
-        <div class="header-right">
-          <div class="stat-item">
-            <div class="num">{{ post.viewCount }}</div>
-            <div class="label">浏览</div>
-          </div>
-          <n-divider vertical />
-          <div class="stat-item">
-            <div class="num">{{ post.voteCount }}</div>
-            <div class="label">推荐</div>
-          </div>
+        <h1 class="oj-page-title">{{ post.title }}</h1>
+        <div class="byline">
+          <router-link :to="'/user/' + post.user.id">
+            <n-avatar v-if="post.user.avatar" round :size="24" :src="post.user.avatar" />
+            <n-avatar v-else round :size="24">
+              {{ post.user.username.slice(0, 1).toUpperCase() }}
+            </n-avatar>
+            {{ post.user.username }}
+          </router-link>
+          <time class="oj-tabular">{{ post.time }}</time>
+          <span>{{ post.viewCount }} 浏览</span>
         </div>
-      </div>
-
-      <n-grid x-gap="20" cols="1 l:4" responsive="screen" v-if="post">
-        
-        <n-grid-item span="3">
-          
-          <div class="white-card post-card">
+      </header>
+      <div class="columns">
+        <main>
+          <n-card :bordered="false" class="post-card" content-style="padding: 20px 24px">
             <div class="post-layout">
-              <div class="vote-column">
-                <n-tooltip trigger="hover" placement="right">
-                  <template #trigger>
-                    <n-button text class="vote-btn up" :class="{ active: post.upvoted }" @click="handleVote('post', post!.id, 'up')">
-                      <n-icon size="32"><CaretUp /></n-icon>
-                    </n-button>
-                  </template>
-                  这个提问体现了解题思考
-                </n-tooltip>
-
-                <span class="vote-count">{{ post.voteCount }}</span>
-
-                <n-tooltip trigger="hover" placement="right">
-                  <template #trigger>
-                    <n-button text class="vote-btn down" :class="{ active: post.downvoted }" @click="handleVote('post', post!.id, 'down')">
-                      <n-icon size="32"><CaretDown /></n-icon>
-                    </n-button>
-                  </template>
-                  这个提问表述不清晰
-                </n-tooltip>
-              </div>
-
-              <div class="content-column">
-                <v-md-preview :text="post.content" />
-              </div>
-            </div>
-          </div>
-
-          <div class="answers-wrapper">
-            <div class="answers-divider" v-if="sortedAnswers.length > 0">
-              <h3>{{ sortedAnswers.length }} 个回答</h3>
-            </div>
-
-            <div class="answers-list">
-              <DiscussAnswerItem
-                v-for="ans in sortedAnswers"
-                :key="ans.id"
-                :answer="ans"
-                :can-delete="isAdmin"
-                @vote="(dir) => handleVote('answer', ans.id, dir)"
-                @submit-comment="(text) => submitComment(ans.id, text)"
+              <VoteControl
+                :count="post.voteCount"
+                :direction="post.direction"
+                :busy="submitting || !canPost"
+                @vote="(dir) => handleVote(post!.id, dir)"
               />
+              <div class="content-column"><v-md-preview :text="post.content" /></div>
             </div>
-          </div>
-
-          <div class="editor-section">
-            <h3>撰写回答</h3>
-            <div class="white-card editor-box">
-              <v-md-editor 
-                v-model="answerDraft" 
-                height="300px" 
-                placeholder="请确保你的回答能够提供帮助，代码请使用 Markdown 代码块格式。"
-              />
-              <div class="editor-footer">
-                <n-button type="primary" class="post-btn" @click="handlePostAnswer">发布回答</n-button>
-              </div>
+          </n-card>
+          <section class="answers-wrapper oj-paginated-shell">
+            <div class="answers-divider">
+              <h2 class="oj-section-heading">{{ answers ? answers.total + ' 个回答' : '回答' }}</h2>
+              <span v-if="answers && answers.total > 1">按得票数排序</span>
             </div>
-          </div>
-
-        </n-grid-item>
-
-        <n-grid-item span="1">
-          <div class="sidebar-wrapper">
-            
-            <n-card :bordered="false" size="small" class="sidebar-card info-card">
-              <div class="info-item user-item">
-                <span class="label">提出者</span>
-                <div class="user-val">
-                  <n-avatar round size="small" :src="post.user.avatar" class="avatar-small" />
-                  <span class="val user">{{ post.user.username }}</span>
-                </div>
-              </div>
-              <div class="info-item">
-                <span class="label">提出时间</span>
-                <span class="val">{{ post.time }}</span>
-              </div>
-              <div class="info-item">
-                <span class="label">所属板块</span>
-                <span class="val">{{ post.category }}</span>
-              </div>
-
-              <n-divider style="margin: 16px 0;" />
-              
-              <div class="action-buttons">
-                <n-button v-if="isAuthor" block secondary type="info" class="action-btn" @click="message.info('跳转编辑')">
-                  修改问题
-                </n-button>
-                
-                <n-button v-else block secondary type="primary" class="action-btn" @click="scrollToEditor">
-                  回复问题
-                </n-button>
-
-                <n-button v-if="isAdmin" block secondary type="error" class="action-btn" @click="message.warning('删除帖子')">
-                  删除帖子
-                </n-button>
-              </div>
-            </n-card>
-
-            <n-card :bordered="false" title="相关问题" class="sidebar-card related-card">
-              <ul class="related-list">
-                <li><a href="#">xxxxxxxxTODO:推荐系统xxxxxxxx</a></li>
-                <li><a href="#">xxxxxxxxTODO:推荐系统xxxxxxxx</a></li>
-                <li><a href="#">xxxxxxxxTODO:推荐系统xxxxxxxx</a></li>
-              </ul>
-            </n-card>
-
-            <n-alert title="系统提示" type="warning" :bordered="false" style="margin-top: 16px; border-radius: 8px;">
-              该讨论系统还在开发中，如有问题欢迎到 
-              <n-button text type="primary" tag="a" href="#" target="_blank">
-                GitHub Issue
-              </n-button> 
-              提出。
+            <n-alert v-if="answerError" type="error">
+              {{ answerError }}
+              <n-button text @click="reloadAnswers">重试</n-button>
             </n-alert>
-            
-          </div>
-        </n-grid-item>
-
-      </n-grid>
-    </n-spin>
-  </div>
+            <n-spin v-else :show="answersLoading">
+              <div class="answers-list oj-paginated-body">
+                <DiscussAnswerItem
+                  v-for="ans in answers?.rows ?? []"
+                  :key="ans.id"
+                  :answer="ans"
+                  :manage="manage"
+                  :submitting="submitting"
+                  @refresh="reloadAnswers"
+                  @vote="(dir) => handleVote(ans.id, dir)"
+                />
+                <p v-if="answers?.total === 0" class="empty">还没有回答，欢迎分享你的思路。</p>
+              </div>
+            </n-spin>
+            <div v-if="answers?.total" class="oj-pagination-footer">
+              <n-pagination
+                v-model:page="answerPage"
+                :item-count="answers.total"
+                :page-size="answerSize"
+                size="small"
+                :page-slot="5"
+              />
+            </div>
+          </section>
+          <section v-if="userStore.isLogin && canPost" class="editor-section">
+            <h2 class="oj-section-heading">撰写回答</h2>
+            <DiscussionEditor
+              v-model="answerDraft"
+              height="280px"
+              placeholder="写下你的思路，代码请使用 Markdown 代码块。"
+            />
+            <div class="editor-footer">
+              <n-button
+                type="primary"
+                :loading="submitting"
+                :disabled="!answerDraft.trim()"
+                @click="handlePostAnswer"
+                >发布回答</n-button
+              >
+            </div>
+          </section>
+          <n-alert
+            v-else-if="userStore.isLogin && !canPost"
+            type="info"
+            :bordered="false"
+            style="margin-top: 20px"
+          >
+            管理员已暂停新建回答与评论，当前讨论为只读模式。
+          </n-alert>
+        </main>
+        <aside>
+          <n-card :bordered="false" size="small" class="actions">
+            <div class="action-grid">
+              <n-button v-if="userStore.isLogin && canPost" block type="primary" @click="scrollToEditor"
+                >撰写回答</n-button
+              >
+              <n-button
+                v-else-if="!userStore.isLogin"
+                block
+                type="primary"
+                @click="router.push({ path: '/login', query: { redirect: route.fullPath } })"
+                >登录后回答</n-button
+              >
+              <n-button
+                v-if="post.problem"
+                block
+                secondary
+                @click="router.push('/problem/' + encodeURIComponent(post!.problem))"
+              >
+                查看题目
+              </n-button>
+              <div v-if="isAdmin || isAuthor" class="manage">
+                <n-button v-if="isAuthor && canPost" text @click="editPost">修改问题</n-button>
+                <n-button text type="error" @click="deletePost">删除帖子</n-button>
+              </div>
+            </div>
+          </n-card>
+          <n-card v-if="related?.length" :bordered="false" title="同题讨论" size="small">
+            <router-link
+              v-for="item in related"
+              :key="item.id"
+              :to="'/discuss/' + item.id"
+              class="related"
+            >
+              {{ item.title }}
+            </router-link>
+          </n-card>
+        </aside>
+      </div>
+    </div>
+  </n-spin>
+  <n-modal
+    v-model:show="editing"
+    preset="card"
+    title="编辑讨论"
+    style="width: min(900px, 95vw)"
+    :mask-closable="false"
+  >
+    <n-input v-model:value="draft.title" placeholder="标题" />
+    <div class="edit-body">
+      <DiscussionEditor v-model="draft.body" height="360px" placeholder="请输入讨论正文" />
+    </div>
+    <n-space justify="end">
+      <n-button :disabled="busy" @click="editing = false">取消</n-button>
+      <n-button type="primary" :loading="busy" @click="save">保存</n-button>
+    </n-space>
+  </n-modal>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
-import { useMessage } from 'naive-ui';
-import { CaretUpOutline as CaretUp, CaretDownOutline as CaretDown } from '@vicons/ionicons5';
-import { useUserStore } from '@/stores/userStore';
-import { useDiscussDetail } from '@/composables/oj/useDiscussDetail';
-import DiscussAnswerItem from './components/DiscussAnswerItem.vue';
+import { api, query, useData, confirmAction, useAction } from '@/utils/api'
+import type { Post } from '@/utils/dto'
+import { useRouter, useRoute } from 'vue-router'
+import { ref, computed, watch } from 'vue'
+import { useMessage } from 'naive-ui'
+import VoteControl from './components/VoteControl.vue'
+import DiscussionEditor from './components/DiscussionEditor.vue'
+import { useUserStore } from '@/stores/userStore'
+import { useDiscussDetail } from '@/composables/oj/useDiscussDetail'
+import DiscussAnswerItem from './components/DiscussAnswerItem.vue'
 
-const route = useRoute();
-const message = useMessage();
-const userStore = useUserStore();
+const route = useRoute()
+const message = useMessage()
+const userStore = useUserStore()
+const manage = computed(() => (userStore.isAdmin && route.query.manage === '1' ? 1 : undefined))
 
-const { 
-  loading, post, sortedAnswers, 
-  fetchDetail, handleVote, submitComment, submitAnswer 
-} = useDiscussDetail();
+const {
+  loading,
+  error,
+  post,
+  reloadPost,
+  answers,
+  answerPage,
+  answerSize,
+  answerError,
+  answersLoading,
+  reloadAnswers,
+  busy: submitting,
+  handleVote,
+  submitAnswer,
+} = useDiscussDetail(
+  () => String(route.params.id),
+  () => manage.value,
+)
+const router = useRouter()
+const { data: related } = useData<Post[]>(() =>
+  post.value?.problem
+    ? '/posts' +
+      query({
+        kind: 'discuss',
+        problem: post.value.problem,
+        exclude: post.value.id,
+        sort: 'Hot',
+        size: 3,
+      })
+    : '',
+)
+const editing = ref(false)
+const draft = ref({ title: '', body: '' })
+const { run, busy } = useAction()
+const answerDraft = ref('')
+watch(
+  () => route.params.id,
+  () => {
+    editing.value = false
+    answerDraft.value = ''
+  },
+)
+function editPost() {
+  if (!post.value) return
+  draft.value = { title: post.value.title, body: post.value.content }
+  editing.value = true
+}
+const save = () =>
+  run(async () => {
+    const p = post.value
+    if (!p) return
+    if (!draft.value.title.trim() || !draft.value.body.trim()) throw Error('请填写标题和正文')
+    await api(
+      '/posts/' + route.params.id,
+      { ...draft.value, pinned: p.pinned, published: p.published },
+      'PUT',
+    )
+    editing.value = false
+    await reloadPost()
+  })
+const deletePost = () =>
+  confirmAction('删除讨论', '删除后无法恢复，确认继续？', () =>
+    run(async () => {
+      await api('/posts/' + route.params.id, undefined, 'DELETE')
+      await router.replace('/discuss')
+    }),
+  )
 
-const answerDraft = ref('');
-
-// 权限计算：确保 post 加载后进行比较
 const isAuthor = computed(() => {
-  if (!post.value) return false;
-  return post.value.user.id === userStore.userInfo.id;
-});
-const isAdmin = computed(() => userStore.isAdmin);
+  if (!post.value) return false
+  return post.value.user.id === userStore.userInfo.id
+})
+const isAdmin = computed(() => userStore.isAdmin)
+const canPost = computed(
+  () => userStore.isAdmin || userStore.config.discussPostingEnabled !== false,
+)
 
-const handlePostAnswer = () => {
+const handlePostAnswer = async () => {
   if (!answerDraft.value.trim()) {
-    message.warning('回答内容不能为空');
-    return;
+    message.warning('回答内容不能为空')
+    return
   }
-  submitAnswer(answerDraft.value);
-  answerDraft.value = '';
-  setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 100);
-};
+  const content = answerDraft.value
+  if (await submitAnswer(content)) {
+    if (answerDraft.value === content) answerDraft.value = ''
+    message.success('回答已发布')
+  }
+}
 
 const scrollToEditor = () => {
-  document.querySelector('.editor-section')?.scrollIntoView({ behavior: 'smooth' });
-};
-
-onMounted(() => {
-  fetchDetail(route.params.id as string);
-});
+  const editor = document.querySelector('.editor-section')
+  editor?.scrollIntoView({ behavior: 'smooth' })
+  editor?.querySelector('textarea')?.focus({ preventScroll: true })
+}
 </script>
 
 <style scoped lang="less">
-.discuss-detail-container {
-  // width: 100%;
-  // max-width: 1200px;
-  margin: 0 auto;
-  // padding: 24px 16px 60px;
-  min-height: 100vh;
+@import './discussion-code.less';
 
-  @media (min-width: 768px) {
-    padding: 0 24px 60px;
+html[data-theme='dark'] {
+  .discuss-detail-container {
+    .discussion-code();
   }
 }
 
-.white-card {
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  padding: 24px;
-  margin-bottom: 24px;
+.oj-page-banner {
+  display: grid;
+  gap: 10px;
+  border-left: 6px solid var(--oj-color-info);
+  overflow-wrap: anywhere;
+  margin-bottom: 18px;
 }
-
-// 顶部 Header
-.page-header-card {
-  .white-card();
+a {
+  color: var(--oj-color-primary);
+  text-decoration: none;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.byline,
+.byline a,
+.trail,
+.answers-divider,
+.manage {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  border-left: 6px solid #2080f0;
-  padding-left: 32px;
-
-  .header-left {
-    .page-title {
-      font-size: 24px;
-      font-weight: 700;
-      color: #333;
-      margin: 0 0 12px 0;
-      line-height: 1.3;
-    }
-    .tags-row { display: flex; gap: 8px; }
-  }
-
-  .header-right {
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    padding-top: 4px;
-    
-    .stat-item {
-      text-align: center;
-      .num { font-size: 20px; font-weight: bold; color: #333; line-height: 1.2; }
-      .label { font-size: 12px; color: #999; }
-    }
-  }
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--oj-text-secondary);
 }
-
-// 帖子布局
+.byline a {
+  gap: 7px;
+  font-weight: 600;
+}
+.trail span {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.trail span::before {
+  content: '';
+  width: 1px;
+  height: 13px;
+  background: var(--oj-border-strong);
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(235px, 1fr);
+  gap: 18px;
+}
+.post-card {
+  border: none;
+  box-shadow: none;
+  border-radius: 4px;
+}
 .post-layout {
   display: flex;
-  gap: 20px;
+  gap: 16px;
 }
-
-.vote-column {
-  width: 40px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  
-  .vote-btn {
-    color: #babfc4;
-    cursor: pointer;
-    &:hover { color: #666; }
-    &.active { color: #f48024; }
-  }
-  .vote-count {
-    font-size: 20px;
-    font-weight: 600;
-    color: #6a737c;
-    margin: 4px 0;
-  }
-}
-
 .content-column {
   flex: 1;
   min-width: 0;
+  overflow-x: auto;
+  :deep(.github-markdown-body) {
+    padding: 0 !important;
+  }
 }
-
 .answers-divider {
-  margin: 32px 0 16px;
-  h3 { font-size: 20px; color: #333; font-weight: 500; margin: 0; }
+  margin: 22px 0 12px;
+  justify-content: space-between;
 }
-
-// 编辑器区域
+.oj-section-heading {
+  margin: 0;
+}
+.empty {
+  color: var(--oj-text-secondary);
+  margin: 0;
+}
 .editor-section {
-  margin-top: 40px;
-  h3 { font-size: 18px; margin-bottom: 16px; }
-  
-  .editor-box {
-    .white-card();
-    padding: 0; 
-    border: 1px solid #e0e0e0;
-    overflow: hidden;
-  }
-  .editor-footer {
-    padding: 12px 16px;
-    background: #f9f9f9;
-    border-top: 1px solid #e0e0e0;
+  margin-top: 22px;
+  scroll-margin-top: calc(var(--header-height) + 14px);
+  .oj-section-heading {
+    margin-bottom: 12px;
   }
 }
-
-// 侧边栏
-.sidebar-wrapper {
+.editor-footer {
+  margin-top: 12px;
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-
-  .sidebar-card {
-    border-radius: 8px;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-    background: #fff;
+  justify-content: flex-end;
+}
+.actions {
+  margin-bottom: 16px;
+}
+.action-grid {
+  display: grid;
+  gap: 10px;
+}
+.manage {
+  padding-top: 12px;
+  border-top: 1px solid var(--oj-border-color);
+  justify-content: space-between;
+}
+.related {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+.edit-body {
+  margin: 16px 0;
+}
+@media (max-width: 960px) {
+  .columns {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
-
-  .info-card {
-    padding: 16px 20px;
-    
-    .info-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      font-size: 14px;
-      
-      .label { color: #888; }
-      .val { color: #333; font-weight: 500; }
-      
-      .user-val {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        .avatar-small { width: 24px; height: 24px; }
-        .user { color: #0074cc; }
-      }
-    }
-
-    .action-buttons {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      .action-btn { height: 36px; }
-    }
+  aside {
+    order: -1;
+    display: contents;
   }
-
-  .related-card {
-    .related-list {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-      li {
-        margin-bottom: 12px;
-        padding-left: 14px;
-        position: relative;
-        &::before {
-          content: "";
-          position: absolute;
-          left: 0;
-          top: 8px;
-          width: 4px;
-          height: 4px;
-          background: #ccc;
-          border-radius: 50%;
-        }
-        a { 
-          font-size: 14px; color: #0074cc; text-decoration: none; line-height: 1.4;
-          &:hover { text-decoration: underline; }
-        }
-      }
-    }
+  .actions {
+    order: -1;
+    margin: 0;
+  }
+  .action-grid {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+  .manage {
+    grid-column: 1 / -1;
+  }
+  .oj-page-banner {
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .oj-page-title {
+    font-size: 20px;
+  }
+  .byline {
+    gap: 8px;
   }
 }
-
-:deep(.github-markdown-body) { padding: 0; }
+@media (max-width: 640px) {
+  .post-layout {
+    flex-direction: column-reverse;
+    gap: 10px;
+  }
+}
 </style>

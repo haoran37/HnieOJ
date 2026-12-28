@@ -1,24 +1,23 @@
-/**
- * 根据字符串生成固定的柔和颜色
- */
-export const stringToColor = (str: string) => {
-  let hash = 0;
+function hashHue(str: string): number {
+  let hash = 0
   for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    hash = str.charCodeAt(i) + ((hash << 5) - hash)
   }
-  
-  const h = Math.abs(hash) % 360;
-  return `hsl(${h}, 70%, 90%)`;
-};
+  return Math.abs(hash) % 360
+}
 
 /**
- * 获取对应的深色文字颜色
+ * 根据字符串生成柔和透明背景色（同时适配浅色与深色背景）
+ */
+export const stringToColor = (str: string) => {
+  const h = hashHue(str)
+  return `hsla(${h}, 68%, 52%, 0.13)`
+}
+
+/**
+ * 获取对应的高可读性文字颜色
  */
 export const stringToTextColor = (str: string) => {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h = Math.abs(hash) % 360;
-  return `hsl(${h}, 80%, 20%)`;
-};
+  const h = hashHue(str)
+  return `hsl(${h}, 64%, 42%)`
+}

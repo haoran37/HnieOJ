@@ -1,15 +1,20 @@
 <template>
   <div class="problem-list-container page-shell">
     <div class="problem-filter-card flat-card">
-      <n-card :bordered="false" size="small">
+      <div class="filter-body">
         <div class="filter-row inline-form">
           <div class="filter-item">
             <span class="filter-label">筛选条件</span>
             <n-dropdown
               :options="difficultyOptions"
-              @select="(_: string | number, option: DropdownOption) => localSearch.difficulty = String(option.label)"
+              @select="(_: string | number, option: DropdownOption) => { localSearch.difficulty = String(option.label); triggerSearch() }"
             >
-              <n-button size="small" quaternary>
+              <n-button
+                size="small"
+                :type="localSearch.difficulty ? 'primary' : 'default'"
+                secondary
+                icon-placement="right"
+              >
                 {{ localSearch.difficulty || '题目难度' }}
                 <template #icon>
                   <n-icon><ChevronDown /></n-icon>
@@ -19,7 +24,12 @@
           </div>
 
           <div class="filter-item">
-            <n-button size="small" :loading="tagLoading" @click="showTagModal = true">
+            <n-button
+              size="small"
+              :type="localSearch.tags.length + localSearch.source.length > 0 ? 'primary' : 'default'"
+              secondary
+              @click="showTagModal = true"
+            >
               高级筛选 / 标签
             </n-button>
           </div>
@@ -31,8 +41,23 @@
               size="small"
               placeholder="算法、标题或题目编号"
               clearable
+              @keydown.enter="triggerSearch"
+              @clear="localSearch.keyword = ''; triggerSearch()"
             />
-            <n-checkbox v-model:checked="localSearch.searchInContent">搜索题面</n-checkbox>
+            <n-checkbox
+              :checked="localSearch.searchInContent"
+              class="content-checkbox"
+              @update:checked="toggleContentSearch"
+            >
+              搜索题面
+            </n-checkbox>
+          </div>
+
+          <div class="search-action">
+            <n-button type="primary" size="small" @click="triggerSearch">
+              <template #icon><n-icon><SearchIcon /></n-icon></template>
+              搜索
+            </n-button>
           </div>
         </div>
 
@@ -40,23 +65,35 @@
           <div class="tags-left">
             <span class="filter-label">已选择</span>
             <div class="tag-container">
-              <template v-if="localSearch.tags.length > 0 || localSearch.source.length > 0">
+              <template v-if="hasActiveFilters">
                 <n-tag
-                  v-for="source in localSearch.source"
-                  :key="source"
+                  v-if="localSearch.difficulty"
                   closable
                   size="small"
-                  type="info"
-                  @close="removeSource(source)"
+                  :color="getDifficultyBadgeStyle(localSearch.difficulty)"
+                  class="selected-chip difficulty-chip"
+                  @close="removeDifficulty"
                 >
-                  {{ source }}
+                  {{ localSearch.difficulty }}
                 </n-tag>
                 <n-tag
-                  v-for="tag in localSearch.tags"
-                  :key="tag"
+                  v-for="source in localSearch.source"
+                  :key="`src-${source}`"
                   closable
                   size="small"
-                  type="primary"
+                  :color="neutralChipColor"
+                  class="selected-chip"
+                  @close="removeSource(source)"
+                >
+                  来源：{{ source }}
+                </n-tag>
+                <n-tag
+                  v-for="tag in sortedSelectedTags"
+                  :key="`tag-${tag}`"
+                  closable
+                  size="small"
+                  :color="neutralChipColor"
+                  class="selected-chip"
                   @close="removeTag(tag)"
                 >
                   {{ tag }}
@@ -65,46 +102,45 @@
                   清空筛选
                 </n-button>
               </template>
-              <span v-else class="placeholder-text">暂无，先在上方选择筛选条件</span>
+              <span v-else class="placeholder-text">暂无筛选条件，可在上方筛选或点击列表标签</span>
             </div>
           </div>
-          <n-button type="info" size="small" @click="triggerSearch">
-            <template #icon><n-icon><SearchIcon /></n-icon></template>
-            搜索
-          </n-button>
-        </div>
 
-        <div class="divider" />
-        <div class="result-info">共计 <span class="count">{{ total }}</span> 条结果</div>
-      </n-card>
+          <div class="result-summary">
+            共 <span class="count oj-mono oj-tabular">{{ total }}</span> 题
+          </div>
+        </div>
+      </div>
     </div>
 
-    <div class="problem-table-wrapper">
-      <n-card :bordered="false" content-style="padding: 0; display: flex; flex-direction: column; height: 100%;">
-        <div class="table-scroll-area">
-          <n-data-table
-            :columns="columns"
-            :data="tableData"
-            :loading="loading"
-            :row-key="(row: ProblemRow) => row.id"
-            :single-line="false"
-            class="custom-table"
-          />
-        </div>
+    <div class="problem-table-wrapper flat-card oj-paginated-shell">
+      <div
+        class="oj-paginated-body problem-table-body"
+        :style="tableMinHeight ? { minHeight: `${tableMinHeight}px` } : undefined"
+      >
+        <n-data-table
+          :columns="columns"
+          :data="tableData"
+          :loading="loading"
+          :row-key="(row: ProblemRow) => row.id"
+          :bordered="false"
+          :scroll-x="820"
+          class="custom-table"
+        />
+      </div>
 
-        <div class="pagination-bar">
-          <n-pagination
-            v-model:page="page"
-            :page-count="Math.ceil(total / pageSize)"
-            :page-slot="7"
-            @update:page="handlePageChange"
-          >
-            <template #prefix>
-              <div class="pagination-prefix">共 {{ total }} 题</div>
-            </template>
-          </n-pagination>
-        </div>
-      </n-card>
+      <div class="pagination-bar oj-pagination-footer">
+        <n-pagination
+          :page="page"
+          :page-count="Math.max(1, Math.ceil(total / pageSize))"
+          :page-slot="7"
+          @update:page="handlePageChange"
+        >
+          <template #prefix>
+            <span class="pagination-prefix">共 {{ total }} 题</span>
+          </template>
+        </n-pagination>
+      </div>
     </div>
 
     <TagSelectModal
@@ -112,54 +148,97 @@
       v-model:source="localSearch.source"
       v-model:tags="localSearch.tags"
       mode="all"
+      @confirm="triggerSearch"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronDownOutline as ChevronDown, SearchOutline as SearchIcon } from '@vicons/ionicons5'
 import type { DropdownOption } from 'naive-ui'
 import { useUserStore } from '@/stores/userStore'
 import { useProblemsList } from '@/composables/oj/useProblemsList'
-import { useTags } from '@/composables/useTags'
-import { createColumns } from '@/utils/problemColumns'
+import { levels } from '@/utils/dto'
+import { getDifficultyBadgeStyle } from '@/utils/difficulty'
+import { createColumns, sortProblemTags } from '@/utils/problemColumns'
 import TagSelectModal from '@/components/TagSelectModal.vue'
 import type { ProblemRow, ProblemSearchParams } from '@/types/problem'
 
 const router = useRouter()
 const userStore = useUserStore()
-const { tableData, loading, total, page, pageSize, updateSearch, handlePageChange, fetchProblems } = useProblemsList()
-const { loading: tagLoading, fetchTags } = useTags()
+const { tableData, loading, total, page, pageSize, updateSearch, handlePageChange, searchParams } =
+  useProblemsList()
 
 const showTagModal = ref(false)
+
+const localSearch = reactive<ProblemSearchParams>({ ...searchParams.value })
+watch(searchParams, (params) => Object.assign(localSearch, params))
+
+const neutralChipColor = {
+  color: 'var(--oj-bg-card)',
+  textColor: 'var(--oj-text-secondary)',
+  borderColor: 'var(--oj-border-strong)',
+}
+
+const difficultyOptions = levels.slice(1).map((label, index) => ({ label, key: index + 1 }))
+
+const sortedSelectedTags = computed(() => sortProblemTags(localSearch.tags))
+
+const hasActiveFilters = computed(
+  () =>
+    localSearch.tags.length > 0 ||
+    localSearch.source.length > 0 ||
+    Boolean(localSearch.difficulty),
+)
+
+// Lock container height ONLY when multiple pages exist (total > pageSize) so paging never shifts;
+// when total <= pageSize (all rows already visible), never add blank rows.
+const tableMinHeight = computed(() =>
+  total.value > pageSize ? 46 + pageSize * 48 : 0,
+)
+
+function toggleContentSearch(value: boolean) {
+  localSearch.searchInContent = value
+  triggerSearch()
+}
+
+const triggerSearch = () => {
+  updateSearch({ ...localSearch })
+}
+
+const handleQuickTagClick = (tag: string) => {
+  if (localSearch.tags.includes(tag)) {
+    localSearch.tags = localSearch.tags.filter((item) => item !== tag)
+  } else {
+    localSearch.tags = [...localSearch.tags, tag]
+  }
+  triggerSearch()
+}
+
 const columns = createColumns(
   (id) => userStore.getProblemStatus(id),
   (id) => router.push(`/problem/${id}`),
+  {
+    onTagClick: handleQuickTagClick,
+    activeTags: () => localSearch.tags,
+  },
 )
 
-const localSearch = reactive<ProblemSearchParams>({
-  source: [],
-  difficulty: '',
-  keyword: '',
-  searchInContent: false,
-  tags: [],
-})
-
-const difficultyOptions = [
-  { label: '入门', key: '1' },
-  { label: '简单', key: '2' },
-  { label: '中等', key: '3' },
-  { label: '困难', key: '4' },
-]
+const removeDifficulty = () => {
+  localSearch.difficulty = ''
+  triggerSearch()
+}
 
 const removeTag = (tag: string) => {
   localSearch.tags = localSearch.tags.filter((item) => item !== tag)
+  triggerSearch()
 }
 
 const removeSource = (source: string) => {
   localSearch.source = localSearch.source.filter((item) => item !== source)
+  triggerSearch()
 }
 
 const clearAll = () => {
@@ -167,47 +246,49 @@ const clearAll = () => {
   localSearch.source = []
   localSearch.difficulty = ''
   localSearch.keyword = ''
+  localSearch.searchInContent = false
+  triggerSearch()
 }
 
-const triggerSearch = () => {
-  updateSearch({ ...localSearch })
-}
-
-onMounted(() => {
-  void fetchTags()
-  void fetchProblems()
-})
 </script>
 
 <style scoped lang="less">
 .problem-list-container {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .problem-filter-card {
-  border-radius: var(--oj-radius-md);
+  .filter-body {
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
 
   .filter-row {
     display: flex;
     align-items: center;
-    padding: 8px 0;
 
     .filter-label {
-      width: 65px;
-      color: var(--oj-text-secondary);
-      font-size: 14px;
+      width: 64px;
+      color: var(--oj-text-primary);
+      font-size: 13.5px;
+      font-weight: 600;
       flex-shrink: 0;
 
       &.compact {
-        width: 50px;
+        width: auto;
+        margin-left: 6px;
+        color: var(--oj-text-secondary);
+        font-weight: 500;
       }
     }
   }
 
   .inline-form {
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
 
     .filter-item {
@@ -217,21 +298,31 @@ onMounted(() => {
     }
 
     .keyword-search {
-      flex: 1;
-      min-width: 300px;
+      flex: 1 1 300px;
+      min-width: 260px;
 
       .n-input {
-        min-width: 220px;
-        flex: 1;
+        flex: 0 1 320px;
+        min-width: 180px;
       }
+
+      .content-checkbox {
+        flex-shrink: 0;
+        white-space: nowrap;
+      }
+    }
+
+    .search-action {
+      margin-left: auto;
+      flex-shrink: 0;
     }
   }
 
   .selected-tags-row {
     justify-content: space-between;
-    padding: 10px 12px;
+    gap: 12px;
+    padding: 8px 12px;
     border-radius: var(--oj-radius-sm);
-    margin-top: 8px;
     background: var(--oj-bg-muted);
 
     .tags-left {
@@ -243,63 +334,100 @@ onMounted(() => {
 
     .tag-container {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
+      align-items: center;
+
+      .selected-chip {
+        font-weight: 400;
+
+        &.difficulty-chip {
+          font-weight: 600;
+        }
+      }
+
+      .clear-btn {
+        margin-left: 2px;
+      }
 
       .placeholder-text {
-        color: #999;
+        color: var(--oj-text-tertiary);
         font-size: 13px;
       }
     }
-  }
 
-  .divider {
-    height: 1px;
-    background: #efeff5;
-    margin: 8px 0;
-  }
+    .result-summary {
+      flex-shrink: 0;
+      color: var(--oj-text-secondary);
+      font-size: 13px;
+      white-space: nowrap;
 
-  .result-info {
-    color: var(--oj-text-secondary);
-    font-size: 14px;
-
-    .count {
-      font-weight: 700;
-      color: var(--oj-text-primary);
+      .count {
+        font-weight: 600;
+        color: var(--oj-text-primary);
+        margin: 0 2px;
+      }
     }
   }
 }
 
 .problem-table-wrapper {
-  min-height: 0;
-
-  .table-scroll-area {
-    overflow-y: auto;
-  }
+  overflow: hidden;
 
   .pagination-bar {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    padding: 12px 24px;
-    border-top: 1px solid #efeff5;
+    padding: 12px 18px;
+    border-top: 1px solid var(--oj-border-subtle);
+  }
+
+  .pagination-prefix {
+    color: var(--oj-text-secondary);
+    font-size: 13px;
   }
 }
 
-:deep(.n-data-table .n-data-table-td) {
-  border-bottom: 1px solid rgba(239, 239, 245, 1);
+:deep(.problem-tag-chip) {
+  border-radius: var(--oj-radius-sm);
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+
+  &.is-clickable {
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--oj-color-primary-border) !important;
+      color: var(--oj-color-primary) !important;
+      background-color: var(--oj-color-primary-soft) !important;
+    }
+  }
+
+  &.problem-tag-more {
+    color: var(--oj-text-tertiary);
+  }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 820px) {
   .problem-filter-card {
-    .inline-form .keyword-search {
-      min-width: 100%;
+    .inline-form {
+      .keyword-search {
+        min-width: 100%;
+
+        .n-input {
+          flex: 1;
+        }
+      }
+
+      .filter-label.compact {
+        margin-left: 0;
+      }
+
+      .search-action {
+        margin-left: 0;
+      }
     }
 
     .selected-tags-row {
-      gap: 12px;
       align-items: flex-start;
       flex-direction: column;
+      gap: 8px;
     }
   }
 }

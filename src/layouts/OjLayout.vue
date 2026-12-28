@@ -10,7 +10,7 @@
       </div>
     </n-layout-content>
 
-    <n-layout-footer>
+    <n-layout-footer class="footer-container">
       <PageFooter />
     </n-layout-footer>
   </n-layout>
@@ -32,20 +32,32 @@
   height: var(--header-height);
   z-index: 1000;
   padding: 0;
-  background-color: #fff;
+  background: transparent;
 }
 
 .content-limit-container {
+  flex: 1;
   background: var(--oj-bg-page);
   margin-top: var(--header-height);
-  min-height: calc(100vh - var(--header-height) - 100px);
+  min-height: calc(100vh - var(--header-height) - 84px);
 }
 
 .router-view-wrapper {
-  width: min(90%, 1400px);
-  max-width: 1400px;
+  width: min(94%, var(--oj-content-max-width));
+  max-width: var(--oj-content-max-width);
   margin: 0 auto;
-  padding: 20px 0 24px;
+  padding: 24px 0 36px;
   box-sizing: border-box;
+}
+
+.footer-container {
+  background: transparent;
+}
+
+@media (max-width: 768px) {
+  .router-view-wrapper {
+    width: 100%;
+    padding: 16px 14px 28px;
+  }
 }
 </style>

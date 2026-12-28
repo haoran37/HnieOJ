@@ -1,59 +1,28 @@
-import { ref } from 'vue';
-
-export function useTags() {
-  const tagData = ref<any[]>([]);
-  const loading = ref(false);
-  const localHash = ref(localStorage.getItem('tag-data-hash') || '');
-
-  // 使用Hash判断Tag数据是否发生变化来决定是否请求全部Tag数据
-  const fetchTags = async () => {
-    loading.value = true;
-    try {
-      // TODO: 获取后端 Hash
-      // const { hash: remoteHash } = await api.get('/tags/hash-check');
-      const remoteHash = "a1b2c3d4e5af6"; 
-
-      const cachedData = localStorage.getItem('tag-data-content');
-      
-      if (localHash.value === remoteHash && cachedData) {
-        tagData.value = JSON.parse(cachedData);
-        console.log('Hash 匹配，读取本地缓存');
-      } else {
-        console.log('Hash 不匹配，更新全量数据...');
-        // TODO: 替换为真实 API
-        // const res = await api.get('/tags/all');
-        
-        // 模拟数据
-        const fullData = [
-          {
-            id: 'algorithm',
-            name: '算法',
-            groups: [
-              { title: '语言入门', tags: ['顺序结构', '分支结构', '循环结构', '数组'] },
-              { title: '数据结构', tags: ['栈', '队列', '链表', '树', '图'] },
-            ]
-          },
-          {
-            id: 'source',
-            name: '来源',
-            groups: [
-              { title: '正式比赛', tags: ['2023校赛', 'ICPC区域赛'] },
-              { title: '外部题库', tags: ['Codeforces', 'LeetCode'] }
-            ]
-          }
-        ];
-
-        tagData.value = fullData;
-        localHash.value = remoteHash;
-        localStorage.setItem('tag-data-hash', remoteHash);
-        localStorage.setItem('tag-data-content', JSON.stringify(fullData));
+import { ref } from 'vue'
+import { api, loadData } from '@/utils/api'
+export function useTags(manage = false) {
+  const tagData = ref<{ id: string; name: string; groups: { title: string; tags: string[] }[] }[]>(
+    [],
+  )
+  const loading = ref(false)
+  const fetchTags = () =>
+    loadData(loading, async () => {
+      const [groups, tags, sources] = await Promise.all([
+        api<{ title: string; tags: string[] }[]>(manage ? '/admin/tag-groups' : '/tag-groups'),
+        manage ? Promise.resolve([] as string[]) : api<string[]>('/tags'),
+        api<string[]>(manage ? '/admin/sources' : '/sources'),
+      ])
+      const used = new Set(groups.flatMap((g) => g.tags))
+      const rest = tags.filter((t) => !used.has(t))
+      if (rest.length) {
+        const uncategorized = groups.find((group) => group.title === '未分类')
+        if (uncategorized) uncategorized.tags.push(...rest)
+        else groups.push({ title: groups.length ? '未分类' : '算法标签', tags: rest })
       }
-    } catch (error) {
-      console.error('标签数据校验失败:', error);
-    } finally {
-      loading.value = false;
-    }
-  };
-
-  return { tagData, loading, fetchTags };
+      tagData.value = [
+        { id: 'algorithm', name: '算法', groups },
+        { id: 'source', name: '来源', groups: [{ title: '题目来源', tags: sources }] },
+      ]
+    })
+  return { tagData, loading, fetchTags }
 }

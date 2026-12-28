@@ -1,202 +1,295 @@
 <template>
   <div class="user-home">
-    
     <n-card title="练习活力" :bordered="false" size="small" class="chart-card">
       <div class="chart-box heatmap">
         <v-chart :option="heatmapOption" autoresize />
       </div>
     </n-card>
 
-    <n-grid :x-gap="16" cols="1 m:2" responsive="screen">
+    <n-grid :x-gap="16" :y-gap="16" cols="1 m:2" responsive="screen">
       <n-grid-item>
         <n-card title="评分趋势" :bordered="false" size="small" class="chart-card">
           <template #header-extra>
-            <span class="rank-info">当前排名：<strong style="color: #2080f0">124</strong></span>
+            <span class="rank-info">
+              当前评分：<strong class="oj-mono oj-tabular primary">{{ profile?.rating || 0 }}</strong>
+            </span>
           </template>
-          <div class="chart-box">
+          <div v-if="ratingPoints.length" class="chart-box">
             <v-chart :option="ratingOption" autoresize />
           </div>
+          <n-empty v-else description="暂无评分记录" size="small" class="chart-empty" />
         </n-card>
       </n-grid-item>
+
       <n-grid-item>
         <n-card title="贡献趋势" :bordered="false" size="small" class="chart-card">
           <template #header-extra>
-            <span class="rank-info">当前排名：<strong style="color: #18a058">5</strong></span>
+            <span class="rank-info">
+              当前贡献：<strong class="oj-mono oj-tabular success">{{ profile?.contribution || 0 }}</strong>
+            </span>
           </template>
-          <div class="chart-box">
+          <div v-if="contributionPoints.length" class="chart-box">
             <v-chart :option="contributionOption" autoresize />
           </div>
+          <n-empty v-else description="暂无贡献记录" size="small" class="chart-empty" />
         </n-card>
       </n-grid-item>
     </n-grid>
 
     <n-card title="已通过的题目" :bordered="false" size="small" class="chart-card">
       <template #header-extra>
-        <span class="count-label">{{ userStore.acceptedProblems.size }} 题</span>
+        <span class="count-label oj-mono oj-tabular">{{ solved.length }} 题</span>
       </template>
-      <div class="problem-tags">
-        <n-tag 
-          v-for="pid in userStore.acceptedProblems" 
-          :key="pid" 
-          type="success" 
-          size="small" 
-          class="p-tag"
+      <div v-if="solved.length" class="problem-tags">
+        <n-tag
+          v-for="pid in solved"
+          :key="pid"
+          type="success"
+          :bordered="false"
+          size="small"
+          class="p-tag oj-mono"
           @click="$router.push(`/problem/${pid}`)"
         >
           {{ pid }}
         </n-tag>
       </div>
+      <n-empty v-else description="暂未通过任何题目" size="small" />
     </n-card>
 
     <n-card title="尝试过的题目" :bordered="false" size="small" class="chart-card">
       <template #header-extra>
-        <span class="count-label">{{ userStore.wrongProblems.size }} 题</span>
+        <span class="count-label oj-mono oj-tabular">{{ wrong.length }} 题</span>
       </template>
-      <div class="problem-tags">
-        <n-tag 
-          v-for="pid in userStore.wrongProblems" 
-          :key="pid" 
-          type="warning" 
-          size="small" 
-          class="p-tag"
+      <div v-if="wrong.length" class="problem-tags">
+        <n-tag
+          v-for="pid in wrong"
+          :key="pid"
+          type="warning"
+          :bordered="false"
+          size="small"
+          class="p-tag oj-mono"
           @click="$router.push(`/problem/${pid}`)"
         >
           {{ pid }}
         </n-tag>
       </div>
+      <n-empty v-else description="暂无未通过记录" size="small" />
     </n-card>
-
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
-import VChart from '@/utils/echarts';
-import * as echarts from 'echarts/core';
-import { useUserStore } from '@/stores/userStore';
+import { computed, inject } from 'vue'
+import VChart from '@/utils/echarts'
+import * as echarts from 'echarts/core'
+import { useRoute } from 'vue-router'
+import { useData } from '@/utils/api'
+import { useAppStore } from '@/stores/app'
+import type { Profile } from '@/utils/dto'
+import { USER_PROFILE_KEY } from '../profileContext'
 
-const userStore = useUserStore();
+const route = useRoute()
+const appStore = useAppStore()
+const injected = inject(USER_PROFILE_KEY, null)
+const fallback = injected
+  ? null
+  : useData<Profile>(() =>
+      typeof route.params.uid === 'string' && route.params.uid ? '/users/' + route.params.uid : '',
+    )
+const profile = computed(() => injected?.profile.value ?? fallback?.data.value)
 
-//TODO: 从后端获取数据
-const getVirtualData = (year: string) => {
-  const date = +echarts.time.parse(year + '-01-01');
-  const end = +echarts.time.parse(+year + 1 + '-01-01');
-  const dayTime = 3600 * 24 * 1000;
-  const data: [string, number][] = [];
-  for (let time = date; time < end; time += dayTime) {
-    data.push([
-      echarts.time.format(time, '{yyyy}-{MM}-{dd}', false),
-      Math.floor(Math.random() * 10)
-    ]);
+const year = String(new Date().getFullYear())
+const naturalSortIds = (list: string[]) =>
+  [...list].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+const solved = computed(() => naturalSortIds(profile.value?.solved || []))
+const wrong = computed(() => naturalSortIds(profile.value?.wrong || []))
+const ratingPoints = computed(() => profile.value?.points || [])
+const contributionPoints = computed(() => profile.value?.votes || [])
+
+const getTooltipBase = (dark: boolean) => ({
+  confine: true,
+  backgroundColor: dark ? '#1e2533' : '#ffffff',
+  borderColor: dark ? 'rgba(255,255,255,0.12)' : '#e4e8f0',
+  borderWidth: 1,
+  textStyle: {
+    color: dark ? '#f1f4f9' : '#1f2d3d',
+    fontSize: 12,
+  },
+})
+
+const heatmapOption = computed(() => {
+  const dark = appStore.darkMode
+  const emptyCell = dark ? '#1e2533' : '#ebedf0'
+  const cardBg = dark ? '#161b24' : '#ffffff'
+  const axisColor = dark ? '#94a3b8' : '#64748b'
+
+  return {
+    tooltip: {
+      ...getTooltipBase(dark),
+      position: 'top',
+      formatter(params: { value: [string, number] }) {
+        return `${params.value[0]}：${params.value[1]} 次通过`
+      },
+    },
+    visualMap: {
+      min: 0,
+      max: 10,
+      type: 'piecewise',
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { fontSize: 10, color: axisColor },
+      pieces: [
+        { min: 8, label: '多', color: dark ? '#34d399' : '#15803d' },
+        { min: 5, max: 7, color: dark ? '#10b981' : '#22c55e' },
+        { min: 3, max: 4, color: dark ? '#059669' : '#4ade80' },
+        { min: 1, max: 2, color: dark ? '#065f46' : '#bbf7d0' },
+        { value: 0, label: '少', color: emptyCell },
+      ],
+    },
+    calendar: {
+      top: 24,
+      left: 34,
+      right: 12,
+      bottom: 38,
+      cellSize: ['auto', 13],
+      range: year,
+      itemStyle: {
+        color: emptyCell,
+        borderWidth: 2,
+        borderColor: cardBg,
+        borderRadius: 2,
+      },
+      splitLine: { show: false },
+      yearLabel: { show: false },
+      dayLabel: {
+        nameMap: ['Sun', '', 'Tue', '', 'Thu', '', 'Sat'],
+        color: axisColor,
+        fontSize: 10,
+      },
+      monthLabel: { color: axisColor, fontSize: 10 },
+    },
+    series: {
+      type: 'heatmap',
+      coordinateSystem: 'calendar',
+      data: Object.entries(profile.value?.history || {}),
+    },
   }
-  return data;
-};
+})
 
-// 热力图
-const heatmapOption = ref({
-  tooltip: { 
-    position: 'top', 
-    // params.value[0]是日期，params.value[1]是提交数
-    formatter: function (params: any) {
-      return `${params.value[1]} AC on ${params.value[0]}`;
-    }
-  },
-  visualMap: {
-    min: 0,
-    max: 10,
-    type: 'piecewise',
-    orient: 'horizontal',
-    left: 'center',
-    bottom: 0,
-    itemWidth: 10,
-    itemHeight: 10,
-    textStyle: { fontSize: 10, color: '#666' },
-    pieces: [
-      { min: 8, label: '多', color: '#216e39' },
-      { min: 5, max: 7, color: '#30a14e' },
-      { min: 3, max: 4, color: '#40c463' },
-      { min: 1, max: 2, color: '#9be9a8' },
-      { value: 0, label: '少', color: '#ebedf0' }
-    ]
-  },
-  calendar: {
-    top: 25,
-    left: 30,
-    right: 10,
-    bottom: 40,
-    cellSize: ['auto', 13],
-    range: '2025',
-    itemStyle: { borderWidth: 2, borderColor: '#fff' },
-    splitLine: { show: false },
-    yearLabel: { show: false },
-    dayLabel: { nameMap: ['Sun', '', 'Tue', '', 'Thu', '', 'Sat'], color: '#999', fontSize: 10 },
-    monthLabel: { color: '#999', fontSize: 10 }
-  },
-  series: {
-    type: 'heatmap',
-    coordinateSystem: 'calendar',
-    data: getVirtualData('2025')
+const ratingOption = computed(() => {
+  const dark = appStore.darkMode
+  const axisLabelColor = dark ? '#94a3b8' : '#64748b'
+  const lineColor = dark ? '#5b84ff' : '#3b6cf5'
+  const list = ratingPoints.value
+
+  return {
+    tooltip: {
+      ...getTooltipBase(dark),
+      trigger: 'axis',
+      axisPointer: {
+        lineStyle: {
+          color: dark ? 'rgba(148,163,184,0.35)' : 'rgba(100,116,139,0.35)',
+        },
+      },
+    },
+    grid: { top: '12%', left: '2%', right: '4%', bottom: '6%', containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: list.map((p) => p.day),
+      axisLabel: { color: axisLabelColor, fontSize: 10 },
+      axisLine: { lineStyle: { color: dark ? 'rgba(255,255,255,0.1)' : '#e6e9ef' } },
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      minInterval: 1,
+      scale: true,
+      axisLabel: { color: axisLabelColor, fontSize: 10 },
+      splitLine: { lineStyle: { type: 'dashed', color: dark ? 'rgba(255,255,255,0.08)' : '#edf0f5' } },
+    },
+    series: [
+      {
+        name: '评分',
+        data: list.map((p) => p.points),
+        type: 'line',
+        smooth: true,
+        showSymbol: list.length <= 24,
+        symbol: 'circle',
+        symbolSize: 6,
+        lineStyle: { color: lineColor, width: 2 },
+        itemStyle: {
+          color: lineColor,
+          borderWidth: 2,
+          borderColor: dark ? '#161b24' : '#ffffff',
+        },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: dark ? 'rgba(91, 132, 255, 0.30)' : 'rgba(59, 108, 245, 0.22)' },
+            { offset: 1, color: dark ? 'rgba(91, 132, 255, 0.02)' : 'rgba(59, 108, 245, 0.01)' },
+          ]),
+        },
+      },
+    ],
   }
-});
+})
 
-// 评分趋势图
-const ratingOption = ref({
-  tooltip: { trigger: 'axis' },
-  grid: { top: '10%', left: '2%', right: '4%', bottom: '5%', containLabel: true },
-  xAxis: { 
-    type: 'category', 
-    data: ['2025-01-01', '2025-01-08', '2025-01-15', '2025-01-22', '2025-01-29', '2025-02-05'],
-    axisLabel: { color: '#888', fontSize: 10 },
-    axisLine: { lineStyle: { color: '#eee' } }
-  },
-  yAxis: { 
-    type: 'value', 
-    min: 1400, 
-    scale: true,
-    splitLine: { lineStyle: { type: 'dashed', color: '#f0f0f0' } }
-  },
-  series: [{
-    name: 'Rating',
-    data: [1500, 1520, 1515, 1580, 1620, 1650],
-    type: 'line',
-    smooth: false,
-    symbol: 'circle',
-    symbolSize: 6,
-    lineStyle: { color: '#2080f0', width: 2 },
-    itemStyle: { color: '#2080f0', borderWidth: 2, borderColor: '#fff' },
-    areaStyle: {
-      color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-        { offset: 0, color: 'rgba(32, 128, 240, 0.2)' },
-        { offset: 1, color: 'rgba(32, 128, 240, 0.01)' }
-      ])
-    }
-  }]
-});
+const contributionOption = computed(() => {
+  const dark = appStore.darkMode
+  const axisLabelColor = dark ? '#94a3b8' : '#64748b'
+  const lineColor = dark ? '#34d399' : '#10b981'
+  const list = contributionPoints.value
 
-// 贡献趋势图
-const contributionOption = ref({
-  tooltip: { trigger: 'axis' },
-  grid: { top: '10%', left: '2%', right: '4%', bottom: '5%', containLabel: true },
-  xAxis: { 
-    type: 'category', 
-    data: ['2025-01-01', '2025-01-08', '2025-01-15', '2025-01-22', '2025-01-29', '2025-02-05'],
-    axisLabel: { color: '#888', fontSize: 10 },
-    axisLine: { lineStyle: { color: '#eee' } }
-  },
-  yAxis: { 
-    type: 'value',
-    splitLine: { lineStyle: { type: 'dashed', color: '#f0f0f0' } }
-  },
-  series: [{
-    name: 'Contribution',
-    data: [12, 5, 23, 8, 45, 12],
-    type: 'line',
-    smooth: true,
-    showSymbol: false,
-    lineStyle: { color: '#18a058', width: 2 },
-    itemStyle: { color: '#18a058' }
-  }]
-});
+  return {
+    tooltip: {
+      ...getTooltipBase(dark),
+      trigger: 'axis',
+      axisPointer: {
+        lineStyle: {
+          color: dark ? 'rgba(148,163,184,0.35)' : 'rgba(100,116,139,0.35)',
+        },
+      },
+    },
+    grid: { top: '12%', left: '2%', right: '4%', bottom: '6%', containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: list.map((p) => p.day),
+      axisLabel: { color: axisLabelColor, fontSize: 10 },
+      axisLine: { lineStyle: { color: dark ? 'rgba(255,255,255,0.1)' : '#e6e9ef' } },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: axisLabelColor, fontSize: 10 },
+      splitLine: { lineStyle: { type: 'dashed', color: dark ? 'rgba(255,255,255,0.08)' : '#edf0f5' } },
+    },
+    series: [
+      {
+        name: '贡献',
+        data: list.map((p) => p.points),
+        type: 'line',
+        smooth: true,
+        showSymbol: list.length <= 24,
+        symbol: 'circle',
+        symbolSize: 6,
+        lineStyle: { color: lineColor, width: 2 },
+        itemStyle: {
+          color: lineColor,
+          borderWidth: 2,
+          borderColor: dark ? '#161b24' : '#ffffff',
+        },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: dark ? 'rgba(52, 211, 153, 0.28)' : 'rgba(16, 185, 129, 0.20)' },
+            { offset: 1, color: dark ? 'rgba(52, 211, 153, 0.02)' : 'rgba(16, 185, 129, 0.01)' },
+          ]),
+        },
+      },
+    ],
+  }
+})
 </script>
 
 <style scoped lang="less">
@@ -206,42 +299,58 @@ const contributionOption = ref({
   gap: 16px;
 }
 
-.chart-card {
-  border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-}
-
 .chart-box {
   height: 220px;
   width: 100%;
-  
+
   &.heatmap {
-    height: 180px; 
+    height: 180px;
   }
+}
+
+.chart-empty {
+  height: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .problem-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  
+
   .p-tag {
     cursor: pointer;
-    font-family: monospace;
-    font-weight: bold;
-    &:hover { opacity: 0.8; }
+    font-weight: 600;
+    transition: opacity 0.16s ease;
+
+    &:hover {
+      opacity: 0.8;
+    }
   }
 }
 
 .count-label {
   font-size: 12px;
-  color: #999;
+  color: var(--oj-text-tertiary);
 }
 
-// 排名信息样式
 .rank-info {
   font-size: 12px;
-  color: #666;
-  strong { font-family: monospace; margin-left: 2px; font-size: 13px; }
+  color: var(--oj-text-secondary);
+
+  strong {
+    margin-left: 2px;
+    font-size: 13px;
+
+    &.primary {
+      color: var(--oj-color-primary);
+    }
+
+    &.success {
+      color: var(--oj-color-success);
+    }
+  }
 }
 </style>

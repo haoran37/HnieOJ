@@ -1,63 +1,95 @@
 <template>
-  <div class="discuss-add-container">
-    <div class="page-header-card">
-      <div class="header-left">
-        <h1 class="page-title">新建讨论</h1>
-        <span class="subtitle">分享观点，交流思路</span>
-      </div>
-    </div>
-
+  <n-result
+    v-if="user.config.discussPostingEnabled === false && !user.isAdmin"
+    status="403"
+    title="暂不支持发布讨论"
+    description="管理员已暂停新建讨论与评论功能"
+  >
+    <template #footer>
+      <n-button type="primary" @click="handleCancel">返回讨论版</n-button>
+    </template>
+  </n-result>
+  <div v-else class="discuss-add-container">
+    <header class="oj-page-banner">
+      <h1 class="oj-page-title">新建讨论</h1>
+      <n-button text type="primary" :disabled="publishing" @click="handleCancel">返回</n-button>
+    </header>
     <n-card :bordered="false" class="main-form-card">
-      <n-form
-        ref="formRef"
-        :model="formValue"
-        :rules="rules"
-        label-placement="left"
-        label-width="80"
-        require-mark-placement="right-hanging"
-      >
-        <n-form-item label="标题" path="title">
-          <n-input v-model:value="formValue.title" placeholder="请输入标题" />
-        </n-form-item>
-
-        <n-form-item label="板块" path="category">
-          <n-select v-model:value="formValue.category" :options="categoryOptions" placeholder="请选择板块" style="width: 200px" />
-        </n-form-item>
-
-        <n-form-item 
-          v-if="showProblemIdInput" 
-          label="题目ID" 
-          path="problemId"
+      <n-form label-placement="top" require-mark-placement="right" :disabled="publishing">
+        <n-form-item
+          label="标题"
+          required
+          :feedback="titleError"
+          :validation-status="titleError ? 'error' : undefined"
         >
-          <n-input v-model:value="formValue.problemId" placeholder="例如: P1001" :loading="validatingProblem" style="width: 200px" />
+          <n-input v-model:value="title" placeholder="用一句话概括问题或想分享的思路" clearable />
         </n-form-item>
-
-        <n-form-item 
-          v-if="showTopSwitch"
-          label="置顶"
-          path="isTop"
+        <div class="fields">
+          <n-form-item label="板块" required>
+            <n-radio-group v-if="user.isAdmin" v-model:value="category">
+              <n-radio-button value="Problem">题目讨论</n-radio-button>
+              <n-radio-button value="Site">站内事务</n-radio-button>
+            </n-radio-group>
+            <span v-else class="category">题目讨论</span>
+          </n-form-item>
+          <n-form-item
+            v-if="isProblem"
+            label="关联题号"
+            required
+            :feedback="problemError"
+            :validation-status="problemError ? 'error' : undefined"
+          >
+            <div class="problem-field">
+              <n-input
+                v-model:value="problemId"
+                placeholder="例如 P1001"
+                :loading="checking"
+                clearable
+              />
+              <n-button v-if="problemError && problemId.trim()" text type="primary" @click="reload"
+                >重试</n-button
+              >
+              <router-link
+                v-else-if="!checking && problem?.public"
+                target="_blank"
+                rel="noopener"
+                :to="'/problem/' + encodeURIComponent(problem.id)"
+                >{{ problem.title }} ↗</router-link
+              >
+              <span v-else>仅限公开题目</span>
+            </div>
+          </n-form-item>
+          <n-form-item v-else label="置顶">
+            <n-switch v-model:value="isTop" />
+          </n-form-item>
+        </div>
+        <n-form-item
+          label="内容"
+          required
+          :feedback="bodyError"
+          :validation-status="bodyError ? 'error' : undefined"
         >
-          <n-switch v-model:value="formValue.isTop" />
+          <DiscussionEditor
+            v-model="content"
+            height="400px"
+            :placeholder="
+              isProblem
+                ? '描述你的思路和遇到的问题，附上关键代码、输入样例和预期输出。'
+                : '请输入讨论内容，支持 Markdown。'
+            "
+          />
         </n-form-item>
-
-        <n-form-item label="内容" path="content">
-          <div style="width: 100%;">
-            <v-md-editor 
-              v-model="formValue.content" 
-              height="500px"
-              placeholder="请输入内容，支持 Markdown"
-            ></v-md-editor>
-          </div>
-        </n-form-item>
-
-        <n-form-item label="标签" path="tags">
-          <n-dynamic-tags v-model:value="formValue.tags" />
-        </n-form-item>
-
         <div class="action-bar">
+          <span>支持 Markdown 和 LaTeX，代码请用三反引号包裹。</span>
           <n-space justify="end">
-            <n-button @click="handleCancel" :disabled="publishing">取消</n-button>
-            <n-button type="primary" @click="handlePublish" :loading="publishing">发布</n-button>
+            <n-button :disabled="publishing" @click="handleCancel">取消</n-button>
+            <n-button
+              type="primary"
+              :loading="publishing"
+              :disabled="checking"
+              @click="handlePublish"
+              >发布</n-button
+            >
           </n-space>
         </div>
       </n-form>
@@ -66,63 +98,91 @@
 </template>
 
 <script setup lang="ts">
-import { useDiscussAdd } from '@/composables/admin/useDiscussAdd';
-
+import { useDiscussAdd } from '@/composables/admin/useDiscussAdd'
+import DiscussionEditor from './components/DiscussionEditor.vue'
 const {
-  formRef,
-  formValue,
-  rules,
-  categoryOptions,
-  showProblemIdInput,
-  showTopSwitch,
-  validatingProblem,
+  user,
+  title,
+  category,
+  problemId,
+  isProblem,
+  isTop,
+  content,
+  problem,
+  checking,
+  reload,
+  titleError,
+  problemError,
+  bodyError,
   publishing,
   handlePublish,
-  handleCancel
-} = useDiscussAdd();
+  handleCancel,
+} = useDiscussAdd()
 </script>
 
 <style scoped lang="less">
-.discuss-add-container {
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-
-  @media (min-width: 768px) {
-    padding: 0 24px 60px;
-  }
+.oj-page-banner {
+  border-left: 6px solid var(--oj-color-info);
+  margin-bottom: 18px;
 }
-
-.page-header-card {
-  background: #fff;
-  padding: 24px 32px;
-  border-radius: 4px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  border-left: 6px solid #2080f0;
-  
-  .header-left {
-    .page-title {
-      font-size: 24px;
-      font-weight: 700;
-      color: #333;
-      margin: 0;
-      display: inline-block;
-      margin-right: 12px;
-    }
-    .subtitle { color: #999; font-size: 14px; }
-  }
-}
-
 .main-form-card {
+  border: none;
   border-radius: 4px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  padding: 20px;
+  box-shadow: none;
 }
-
+.fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 32px;
+}
+.problem-field,
 .action-bar {
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid #f0f0f0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--oj-text-secondary);
+  font-size: 13px;
+}
+.problem-field {
+  width: 100%;
+  .n-input {
+    width: 200px;
+    max-width: 100%;
+  }
+  a {
+    color: var(--oj-color-primary);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+}
+.category {
+  padding: 5px 14px;
+  border-radius: var(--oj-radius-sm);
+  background: var(--oj-bg-muted);
+}
+.action-bar {
+  justify-content: space-between;
+}
+@media (max-width: 640px) {
+  .oj-page-banner {
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .oj-page-title {
+    font-size: 20px;
+  }
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .problem-field .n-input {
+    width: 100%;
+  }
+  .action-bar {
+    justify-content: flex-end;
+  }
 }
 </style>

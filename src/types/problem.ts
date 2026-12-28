@@ -4,7 +4,10 @@ export interface ProblemRow {
   difficulty: string
   tags: string[]
   passRate: number
-  rate: string
+  accepted?: number
+  total?: number
+  submitted?: number
+  rate?: string
 }
 
 export interface ProblemSearchParams {

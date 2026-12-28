@@ -1,108 +1,115 @@
-import { ref, reactive, h } from 'vue';
-import { useRouter } from 'vue-router';
-import { NButton, NTag, NSpace, useMessage, NPopconfirm, type DataTableColumns } from 'naive-ui';
-import { formatFullTime } from '@/composables/useTime';
-import { stringToColor, stringToTextColor } from '@/utils/colorUtils';
+import { formatFullTime } from '@/composables/useTime'
+import { ref, reactive, h } from 'vue'
+import { useRouter } from 'vue-router'
+import { NButton, NTag, NSpace, useMessage, NPopconfirm, type DataTableColumns } from 'naive-ui'
+import { api, loadData as load } from '@/utils/api'
+import { addProblem, addProblems, listActivities, readActivity, saveActivity, useActivityPublication } from './activity'
+
+const RULE_PRIORITY = new Map<string, number>([
+  ['ACM', 0],
+  ['OI', 1],
+  ['IOI', 2],
+  ['ICPC', 3],
+  ['个人赛', 10],
+  ['团队赛', 11],
+])
+
+const tagVisualWidth = (tag: string): number => {
+  let width = 0
+  for (const ch of tag) {
+    width += ch.charCodeAt(0) > 127 ? 2 : 1
+  }
+  return width
+}
+
+function sortContestTags(rawTags: Array<{ name: string }> | undefined): string[] {
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const item of rawTags || []) {
+    const trimmed = item?.name?.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push(trimmed)
+  }
+  return unique.sort((a, b) => {
+    const pa = RULE_PRIORITY.get(a.toUpperCase()) ?? RULE_PRIORITY.get(a) ?? 100
+    const pb = RULE_PRIORITY.get(b.toUpperCase()) ?? RULE_PRIORITY.get(b) ?? 100
+    if (pa !== pb) return pa - pb
+    const widthDiff = tagVisualWidth(a) - tagVisualWidth(b)
+    if (widthDiff !== 0) return widthDiff
+    return a.localeCompare(b, 'zh-CN', { numeric: true })
+  })
+}
+
+const NEUTRAL_TAG_COLOR = {
+  color: 'var(--oj-bg-muted)',
+  textColor: 'var(--oj-text-secondary)',
+  borderColor: 'var(--oj-border-color)',
+}
 
 // 比赛列表逻辑
 export function useContestList() {
-  const router = useRouter();
-  const message = useMessage();
+  const router = useRouter()
+  const message = useMessage()
 
-  const loading = ref(false);
-  const tableData = ref<any[]>([]);
-  const searchKeyword = ref('');
+  const loading = ref(false)
+  const error = ref('')
+  const tableData = ref<any[]>([])
+  const searchKeyword = ref('')
 
   const pagination = reactive({
     page: 1,
     pageSize: 10,
     itemCount: 0,
-    showSizePicker: true,
-    pageSizes: [10, 20, 50],
     onChange: (page: number) => {
-      pagination.page = page;
-      fetchContests();
+      pagination.page = page
+      void fetchContests()
     },
     onUpdatePageSize: (pageSize: number) => {
-      pagination.pageSize = pageSize;
-      pagination.page = 1;
-      fetchContests();
+      pagination.pageSize = pageSize
+      pagination.page = 1
+      void fetchContests()
+    },
+  })
+
+  let listReqId = 0
+  const fetchContests = async () => {
+    const req = ++listReqId
+    loading.value = true
+    error.value = ''
+    try {
+      const rows = await listActivities('contest', searchKeyword.value.trim(), pagination)
+      if (req !== listReqId) return
+      tableData.value = rows
+    } catch (err) {
+      if (req === listReqId) {
+        error.value = (err as Error).message || '加载比赛列表失败'
+      }
+    } finally {
+      if (req === listReqId) loading.value = false
     }
-  });
-
-  const fetchContests = () => {
-    loading.value = true;
-    console.log('API Request: GET /api/admin/contest/list', {
-      page: pagination.page,
-      limit: pagination.pageSize,
-      keyword: searchKeyword.value
-    });
-
-    // Mock Data
-    setTimeout(() => {
-      const mockData = Array.from({ length: pagination.pageSize }, (_, i) => {
-        const id = (pagination.page - 1) * pagination.pageSize + i + 1;
-        const startTime = new Date();
-        startTime.setDate(startTime.getDate() + i);
-        const endTime = new Date(startTime);
-        endTime.setHours(endTime.getHours() + 5);
-
-        const auth = i % 2 === 0 ? 'Internal' : 'External';
-        const type = i % 3 === 0 ? 'ACM' : 'IOI';
-        const permission = i % 4 === 0 ? 'Private' : 'Public';
-        const customTags = ['单人赛'];
-
-        // 标签生成逻辑
-        const tags = [];
-        tags.push({ name: permission === 'Public' ? '公开' : '私有' });
-        tags.push({ name: auth === 'Internal' ? '校赛' : '外赛' });
-        tags.push({ name: type === 'ACM' ? 'ACM赛制' : 'IOI赛制' });
-        customTags.forEach(t => tags.push({ name: t }));
-
-        return {
-          id: id,
-          contestId: 1000 + id,
-          title: `第 ${id} 届湖南省大学生程序设计竞赛`,
-          startTime: formatFullTime(startTime),
-          endTime: formatFullTime(endTime),
-          type: type,
-          auth: auth,
-          permission: permission,
-          source: '湖南工程学院',
-          author: '202202050231',
-          status: i % 2 === 0, // true: active, false: disabled
-          tags: tags
-        };
-      });
-      
-      tableData.value = mockData;
-      pagination.itemCount = 100;
-      loading.value = false;
-    }, 500);
-  };
+  }
 
   const handleSearch = () => {
-    pagination.page = 1;
-    fetchContests();
-  };
+    pagination.page = 1
+    fetchContests()
+  }
 
   const handlePageChange = (page: number) => {
-    pagination.page = page;
-    fetchContests();
-  };
+    pagination.page = page
+    fetchContests()
+  }
 
-  const handleDelete = (row: any) => {
-    console.log('API Request: DELETE /api/admin/contest', { id: row.id });
-    message.success(`删除比赛 ${row.title} 成功`);
-    fetchContests();
-  };
+  const handleDelete = (row: { id: number }) =>
+    load(loading, async () => {
+      await api('/admin/activities/' + row.id, undefined, 'DELETE')
+      message.success('已删除')
+      await fetchContests()
+    })
 
-  const _handleToggleStatus = (row: any) => {
-    const newStatus = !row.status;
-    console.log('API Request: PUT /api/admin/contest/status', { id: row.id, status: newStatus });
-    row.status = newStatus;
-    message.success(`比赛 ${row.title} 已${newStatus ? '激活' : '禁用'}`);
-  };
+  const publicationButton = useActivityPublication('比赛', loading, fetchContests)
 
   const columns: DataTableColumns<any> = [
     {
@@ -110,8 +117,8 @@ export function useContestList() {
       key: 'contestId',
       width: 100,
       render(row: any) {
-        return h('span', { style: 'color: #000' }, row.contestId);
-      }
+        return h('span', { class: 'oj-mono', style: 'color: var(--oj-text-primary)' }, row.contestId)
+      },
     },
     {
       title: '名称',
@@ -123,317 +130,379 @@ export function useContestList() {
           {
             href: `/contest/${row.contestId}`,
             target: '_blank',
-            style: 'color: #007BFF; text-decoration: none; cursor: pointer;',
+            style: 'color: var(--oj-color-primary); text-decoration: none; cursor: pointer;',
             onClick: (e: Event) => {
-              e.preventDefault();
-              window.open(`/contest/${row.contestId}`, '_blank');
-            }
+              e.preventDefault()
+              window.open(`/contest/${row.contestId}`, '_blank')
+            },
           },
-          row.title
-        );
-      }
+          row.title,
+        )
+      },
     },
     {
       title: '开始时间-结束时间',
       key: 'time',
-      width: 230,
+      width: 215,
       render(row) {
-      return h('div', { style: 'display: flex; flex-direction: column; font-size: 14px;' }, [
-        h('div', { style: 'display: flex; align-items: center;' }, [
-          h('span', { style: 'color: #999; margin-right: 4px; width: 40px; text-align: right;' }, 'begin: '),
-          h('span', { style: 'color: #333;' }, formatFullTime(row.startTime)) 
-        ]),
-        h('div', { style: 'display: flex; align-items: center;' }, [
-          h('span', { style: 'color: #999; margin-right: 4px; width: 40px; text-align: right;' }, 'end: '),
-          h('span', { style: 'color: #333;' }, formatFullTime(row.endTime))
+        return h('div', { style: 'display: flex; flex-direction: column; gap: 2px; font-size: 12.5px;' }, [
+          h('div', { style: 'display: flex; align-items: center; gap: 4px;' }, [
+            h('span', { style: 'color: var(--oj-text-tertiary); width: 28px; flex-shrink: 0;' }, '开始'),
+            h('span', { class: 'oj-mono oj-tabular', style: 'color: var(--oj-text-secondary);' }, formatFullTime(row.startTime)),
+          ]),
+          h('div', { style: 'display: flex; align-items: center; gap: 4px;' }, [
+            h('span', { style: 'color: var(--oj-text-tertiary); width: 28px; flex-shrink: 0;' }, '截止'),
+            h('span', { class: 'oj-mono oj-tabular', style: 'color: var(--oj-text-secondary);' }, formatFullTime(row.endTime)),
+          ]),
         ])
-      ]);
-    }
+      },
     },
     {
       title: '标签',
       key: 'tags',
       width: 200,
       render(row: any) {
-        return h(NSpace, { size: 4 }, {
-          default: () => row.tags.map((tag: any) => 
-            h(NTag, {
-              size: 'small',
-              bordered: false,
-              style: {
-                backgroundColor: stringToColor(tag.name),
-                color: stringToTextColor(tag.name)
-              }
-            }, { default: () => tag.name })
-          )
-        });
-      }
+        const sorted = sortContestTags(row.tags)
+        return h(
+          NSpace,
+          { size: 4 },
+          {
+            default: () =>
+              sorted.map((name) =>
+                h(
+                  NTag,
+                  {
+                    size: 'small',
+                    color: NEUTRAL_TAG_COLOR,
+                    style: {
+                      height: '20px',
+                      lineHeight: '20px',
+                      padding: '0 6px',
+                      fontSize: '11.5px',
+                      fontWeight: '400',
+                    },
+                  },
+                  { default: () => name },
+                ),
+              ),
+          },
+        )
+      },
     },
     { title: '来源', key: 'source', width: 170 },
     { title: '创建者', key: 'author', width: 160 },
     {
+      title: '权限模式',
+      key: 'accessMode',
+      width: 112,
+      render(row: any) {
+        if (row.auth === 'External') {
+          return h(NTag, { size: 'small', bordered: false }, { default: () => '校外链接' })
+        }
+        const meta: Record<string, { label: string; type: 'info' | 'warning' | 'default' }> = {
+          register: { label: '公开报名', type: 'info' },
+          password: { label: '口令报名', type: 'warning' },
+          private: { label: '私有白名单', type: 'default' },
+        }
+        const m = meta[row.accessMode] || meta.register
+        return h(
+          NTag,
+          { size: 'small', type: m.type, bordered: false },
+          { default: () => m.label },
+        )
+      },
+    },
+    {
       title: '状态',
       key: 'status',
-      width: 70,
+      width: 82,
       render(row: any) {
         return h(
           NTag,
-          { type: row.status ? 'success' : 'error', size: 'small' },
-          { default: () => (row.status ? '有效' : '禁用') }
-        );
-      }
+          { type: row.status ? 'success' : 'default', size: 'small', bordered: false },
+          { default: () => (row.status ? '发布' : '草稿') },
+        )
+      },
     },
     {
       title: '操作',
       key: 'actions',
-      width: 150,
+      width: 216,
       fixed: 'right' as const,
       render(row: any) {
-        return h(NSpace, {}, {
-          default: () => [
-            h(
-              NButton,
-              {
-                size: 'small',
-                type: 'primary',
-                onClick: () => router.push({ name: 'AdminContestEdit', params: { id: row.id } })
-              },
-              { default: () => '编辑' }
-            ),
-            h(
-              NPopconfirm,
-              {
-                onPositiveClick: () => handleDelete(row)
-              },
-              {
-                trigger: () => h(
-                  NButton,
-                  {
-                    size: 'small',
-                    type: 'error'
-                  },
-                  { default: () => '删除' }
-                ),
-                default: () => '确定删除该比赛吗？'
-              }
-            )
-          ]
-        });
-      }
-    }
-  ];
+        return h(
+          NSpace,
+          { size: 6 },
+          {
+            default: () => [
+              h(
+                NButton,
+                {
+                  size: 'tiny',
+                  type: 'primary',
+                  secondary: true,
+                  onClick: () => router.push({ name: 'AdminContestEdit', params: { id: row.id } }),
+                },
+                { default: () => '编辑' },
+              ),
+              publicationButton(row),
+              h(
+                NPopconfirm,
+                {
+                  onPositiveClick: () => handleDelete(row),
+                  positiveButtonProps: { type: 'error' },
+                  style: { maxWidth: '300px' },
+                },
+                {
+                  trigger: () =>
+                    h(
+                      NButton,
+                      {
+                        size: 'tiny',
+                        type: 'error',
+                        secondary: true,
+                      },
+                      { default: () => '删除' },
+                    ),
+                  default: () =>
+                    '确定永久删除该比赛吗？删除后无法恢复，关联的本场专属账号及白名单配置将一并清理（已有提交的比赛不可删除）。',
+                },
+              ),
+            ],
+          },
+        )
+      },
+    },
+  ]
 
   return {
     loading,
+    error,
     tableData,
     pagination,
     columns,
     searchKeyword,
     handleSearch,
     handlePageChange,
-    fetchContests
-  };
+    fetchContests,
+  }
 }
 
 // 比赛表单逻辑（添加/编辑）
 export function useContestForm() {
-  const router = useRouter();
-  const message = useMessage();
-  const loading = ref(false);
+  const router = useRouter()
+  const message = useMessage()
+  const loading = ref(false)
+  const loadError = ref('')
 
   const formValue = reactive({
     title: '',
-    auth: 'Internal', // Internal or External
+    key: '',
+    locked: false,
+    freeze: 0,
+    freezeEnabled: false,
+    rankPrivate: false,
+    rankName: 'username',
+    teamSize: 1,
+    teamMode: 'single' as 'single' | 'team',
+    auth: 'Internal' as 'Internal' | 'External' | 'User',
     type: 'ACM', // ACM or IOI
-    permission: 'Public', // Public or Private
+    accessMode: 'register' as 'register' | 'password' | 'private',
+    ipRestricted: false,
+    ipWhitelistText: '',
+    permission: 'Public',
     source: '',
     customTags: [] as string[],
     status: true,
     timeRange: null as [number, number] | null,
     description: '',
-    link: '', // For External contests
+    link: '',
     problems: [] as any[],
-    accountList: [] as any[]
-  });
+    accountList: [] as any[],
+  })
+
+  const clientIp = ref('')
 
   const typeOptions = [
-    { label: 'ACM', value: 'ACM' },
-    { label: 'IOI', value: 'IOI' }
-  ];
+    { label: 'ACM 赛制', value: 'ACM' },
+    { label: 'OI 赛制', value: 'IOI' },
+  ]
 
   const authOptions = [
     { label: '校内比赛', value: 'Internal' },
-    { label: '校外比赛', value: 'External' }
-  ];
+    { label: '自主创建赛（暂未开放）', value: 'User', disabled: true },
+    { label: '校外比赛', value: 'External' },
+  ]
 
   const permissionOptions = [
-    { label: '公开', value: 'Public' },
-    { label: '私有', value: 'Private' }
-  ];
+    { label: '公开报名', value: 'register' },
+    { label: '口令报名', value: 'password' },
+    { label: '私有白名单', value: 'private' },
+  ]
 
-  const problemInput = ref('');
+  const problemInput = ref('')
 
-  const handleAddAccount = (input: string) => {
-    loading.value = true;
-    console.log('API Request: GET /api/admin/user/check', { query: input });
-    
-    // Mock check
-    setTimeout(() => {
-      const exists = Math.random() > 0.1;
-      if (exists) {
-        if (formValue.accountList.some(a => a.uid === input || a.username === input)) {
-          message.warning('账号已在列表中');
-          loading.value = false;
-          return;
-        }
+  const handleAddAccount = (input: string, contestId = 0) =>
+    load(loading, async () => {
+      const wantType = formValue.teamMode === 'team' ? 'team' : 'personal'
+      const params = new URLSearchParams({
+        q: input.trim(),
+        accountType: wantType,
+      })
+      if (contestId > 0) params.set('contestId', String(contestId))
+      const account = await api<{
+        uid: number
+        username: string
+        name?: string
+        accountType?: 'personal' | 'team'
+        type?: 'Personal' | 'Team'
+        contestId?: number
+        state?: string
+        contestBatch?: string
+        teamMembers?: { id: number; username: string; name: string }[]
+      }>('/admin/participant?' + params.toString())
+      if (formValue.accountList.some((a) => String(a.uid) === String(account.uid)))
+        return message.warning('账号已存在')
+      formValue.accountList.push(account)
+    })
 
-        const newAccount = {
-          uid: input.match(/^\d+$/) ? input : '20220001',
-          username: input.match(/^\d+$/) ? `User${input}` : input,
-          type: Math.random() > 0.8 ? 'Team' : 'Personal'
-        };
-        formValue.accountList.push(newAccount);
-        message.success('添加账号成功');
-      } else {
-        message.error('账号不存在');
-      }
-      loading.value = false;
-    }, 300);
-  };
+  const handleAddAccounts = (
+    accounts: Array<{
+      uid: number | string
+      username: string
+      name?: string
+      accountType?: 'personal' | 'team'
+      type?: 'Personal' | 'Team'
+      contestId?: number
+      state?: string
+      contestBatch?: string
+      teamMembers?: { id: number; username: string; name: string }[]
+    }>,
+  ) => {
+    const existing = new Set(formValue.accountList.map((a) => String(a.uid)))
+    for (const acc of accounts) {
+      if (existing.has(String(acc.uid))) continue
+      existing.add(String(acc.uid))
+      formValue.accountList.push(acc)
+    }
+  }
+
+  const handleClearAccounts = () => {
+    formValue.accountList.splice(0, formValue.accountList.length)
+  }
 
   const handleRemoveAccount = (index: number) => {
-    formValue.accountList.splice(index, 1);
-  };
+    formValue.accountList.splice(index, 1)
+  }
 
-  const handleAddProblem = () => {
-    if (!problemInput.value) return;
-    
-    loading.value = true;
-    console.log('API Request: GET /api/admin/problem/check', { pid: problemInput.value });
-    
-    // Mock check
-    setTimeout(() => {
-      const exists = Math.random() > 0.1; 
-      if (exists) {
-        // 检查是否已存在
-        if (formValue.problems.some(p => p.problemId === problemInput.value)) {
-          message.warning('题目已在列表中');
-          loading.value = false;
-          return;
-        }
+  const handleAddProblem = () => addProblem(problemInput, formValue.problems, loading, true)
 
-        const newProblem = {
-          id: problemInput.value, 
-          problemId: problemInput.value,
-          title: `Problem ${problemInput.value}`,
-          difficulty: ['Low', 'Mid', 'High'][Math.floor(Math.random() * 3)]
-        };
-        formValue.problems.push(newProblem);
-        problemInput.value = '';
-        message.success('添加成功');
-      } else {
-        message.error('题目不存在');
-      }
-      loading.value = false;
-    }, 300);
-  };
+  const handlePickProblems = (rows: Array<{ id: string; title: string; difficulty: number }>) => {
+    const added = addProblems(rows, formValue.problems, true)
+    if (added > 0) {
+      message.success(`已添加 ${added} 道题目`)
+    }
+  }
 
   const handleRemoveProblem = (index: number) => {
-    formValue.problems.splice(index, 1);
-  };
+    formValue.problems.splice(index, 1)
+  }
 
   const handleMoveUp = (index: number) => {
     if (index > 0) {
-      const temp = formValue.problems[index];
-      formValue.problems[index] = formValue.problems[index - 1];
-      formValue.problems[index - 1] = temp;
+      const temp = formValue.problems[index]
+      formValue.problems[index] = formValue.problems[index - 1]
+      formValue.problems[index - 1] = temp
     }
-  };
+  }
 
   const handleMoveDown = (index: number) => {
     if (index < formValue.problems.length - 1) {
-      const temp = formValue.problems[index];
-      formValue.problems[index] = formValue.problems[index + 1];
-      formValue.problems[index + 1] = temp;
+      const temp = formValue.problems[index]
+      formValue.problems[index] = formValue.problems[index + 1]
+      formValue.problems[index + 1] = temp
     }
-  };
+  }
 
-  const handleSubmit = (isEdit: boolean, id?: string) => {
-    if (!formValue.title) {
-      message.warning('请输入比赛名称');
-      return;
+  const handleSubmit = (
+    isEdit: boolean,
+    id?: string,
+    onBeforeRedirect?: () => void,
+    onCreatedWithAccounts?: (res: {
+      id: number
+      batchTag?: string
+      createdAccounts: Array<{
+        uid: number
+        username: string
+        name: string
+        password: string
+        accountType: 'personal' | 'team'
+        type: 'Personal' | 'Team'
+        teamMembers?: { id: number; username: string; name: string }[]
+      }>
+    }) => void,
+  ) =>
+    load(loading, async () => {
+      if (isEdit && !id) throw Error('缺少编号')
+      const res = await saveActivity('contest', formValue, isEdit ? id : undefined)
+      onBeforeRedirect?.()
+      if (res?.createdAccounts?.length && onCreatedWithAccounts) {
+        message.success(`比赛已创建，共生成 ${res.createdAccounts.length} 个账号`)
+        onCreatedWithAccounts({
+          id: res.id,
+          batchTag: res.batchTag,
+          createdAccounts: res.createdAccounts,
+        })
+        return res.id
+      }
+      message.success('已保存')
+      await router.push('/admin/contest/list')
+      return res?.id
+    })
+
+  const loadClientIp = async () => {
+    try {
+      const cfg = await api<{ clientIp?: string }>('/admin/config')
+      clientIp.value = cfg.clientIp || ''
+    } catch {
+      // ignore non-admin teachers unable to read /admin/config
     }
-    if (!formValue.timeRange) {
-      message.warning('请选择比赛时间');
-      return;
+  }
+
+  const loadData = async (id: string): Promise<boolean> => {
+    loadError.value = ''
+    loading.value = true
+    try {
+      Object.assign(formValue, await readActivity(id))
+      return true
+    } catch (err) {
+      loadError.value = (err as Error).message || '比赛不存在或无权编辑'
+      return false
+    } finally {
+      loading.value = false
     }
-    if (formValue.auth === 'External' && !formValue.link) {
-      message.warning('请输入比赛链接');
-      return;
-    }
-    
-    loading.value = true;
-    const api = isEdit ? `/api/admin/contest/${id}` : '/api/admin/contest';
-    const method = isEdit ? 'PUT' : 'POST';
-    
-    const payload = {
-      ...formValue,
-      startTime: formValue.timeRange[0],
-      endTime: formValue.timeRange[1]
-    };
-
-    console.log(`API Request: ${method} ${api}`, payload);
-
-    setTimeout(() => {
-      message.success(isEdit ? '更新成功' : '创建成功');
-      loading.value = false;
-      router.push({ name: 'AdminContestList' });
-    }, 500);
-  };
-
-  // Load data for edit
-  const loadData = (id: string) => {
-    loading.value = true;
-    console.log(`API Request: GET /api/admin/contest/${id}`);
-    
-    setTimeout(() => {
-      const now = Date.now();
-      formValue.title = `第 ${id} 届湖南省大学生程序设计竞赛`;
-      formValue.auth = 'Internal';
-      formValue.type = 'ACM';
-      formValue.permission = 'Private';
-      formValue.source = 'HNCPC';
-      formValue.customTags = ['单人赛'];
-      formValue.description = '# Contest Description\n\nThis is a contest.';
-      formValue.status = true;
-      formValue.timeRange = [now, now + 3600 * 1000 * 5];
-      formValue.link = '';
-      formValue.problems = [
-        { id: 1, problemId: '1001', title: 'A+B Problem', difficulty: 'Low' },
-        { id: 2, problemId: '1002', title: 'Matrix', difficulty: 'Mid' }
-      ];
-      formValue.accountList = [
-        { uid: '20220101', username: 'TestUser1', type: 'Personal' },
-        { uid: '20220102', username: 'TestTeam1', type: 'Team' }
-      ];
-      loading.value = false;
-    }, 500);
-  };
+  }
 
   return {
     formValue,
+    clientIp,
+    loadClientIp,
     typeOptions,
     authOptions,
     permissionOptions,
     problemInput,
     loading,
+    loadError,
     handleAddProblem,
+    handlePickProblems,
     handleRemoveProblem,
     handleMoveUp,
     handleMoveDown,
     handleAddAccount,
+    handleAddAccounts,
+    handleClearAccounts,
     handleRemoveAccount,
     handleSubmit,
-    loadData
-  };
+    loadData,
+  }
 }

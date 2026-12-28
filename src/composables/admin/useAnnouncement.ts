@@ -1,181 +1,200 @@
-import { ref, reactive } from 'vue';
-import { useMessage } from 'naive-ui';
+import { api, loadData, useAction } from '@/utils/api'
+import { computed, ref, reactive } from 'vue'
+import { useMessage } from 'naive-ui'
+import { useContentList } from './useContentList'
 
-// --- 类型定义 ---
-export type AnnounceType = 'NORMAL' | 'MAINTENANCE' | 'CONTEST';
+export type AnnounceType = 'NORMAL' | 'MAINTENANCE' | 'CONTEST'
 
 export interface GeneralAnnouncement {
-  id: string;
-  title: string;
-  type: AnnounceType;
-  content: string;
-  startTime: number | null;
-  endTime: number | null;
-  requireRead: boolean;
-  author: string;
-  updateTime: number;
-  isDisabled: boolean;
+  id: string
+  title: string
+  type: AnnounceType
+  content: string
+  startTime: number | null
+  endTime: number | null
+  requireRead: boolean
+  ackCount: number
+  pinned: boolean
+  author: string
+  updateTime: number
+  isDisabled: boolean
 }
 
 export function useAnnouncement() {
-  const message = useMessage();
-  const loading = ref(false);
-  const savingConfig = ref(false);
-  const showModal = ref(false);
-  const modalMode = ref<'create' | 'edit'>('create');
+  const message = useMessage()
+  const savingConfig = ref(false)
+  const showModal = ref(false)
+  const modalMode = ref<'create' | 'edit'>('create')
 
-  // --- 新用户公告配置 ---
-  const newUserConfig = reactive({
-    enabled: true,
-    content: '# 欢迎来到 HnieOJ\n\n很高兴见到你！这里是湖南工程学院在线评测系统...',
-    requireRead: true
-  });
+  const newUserConfig = reactive({ enabled: false, content: '', requireRead: false })
+  const { busy: submitting, run } = useAction()
+  const list = useContentList('announcement', 5)
+  const generalAnnouncements = computed<GeneralAnnouncement[]>(() =>
+    (list.data.value?.rows ?? []).map((p) => ({
+      id: String(p.id),
+      title: p.title,
+      author: p.author,
+      content: p.body,
+      type: (p.category || 'NORMAL') as AnnounceType,
+      requireRead: p.requireRead,
+      ackCount: p.ackCount ?? 0,
+      pinned: p.pinned,
+      startTime: p.starts * 1000 || null,
+      endTime: p.ends * 1000 || null,
+      updateTime: p.modified * 1000,
+      isDisabled: !p.published,
+    })),
+  )
+  loadData(savingConfig, async () => {
+    const c = await api<{ welcomeEnabled?: boolean; welcomeRequired?: boolean; welcomeBody?: string }>(
+      '/admin/config',
+    )
+    newUserConfig.content = c.welcomeBody || ''
+    newUserConfig.enabled = !!c.welcomeEnabled
+    newUserConfig.requireRead = !!c.welcomeRequired
+  })
 
-  // --- 普通公告列表数据 (模拟) ---
-  const generalAnnouncements = ref<GeneralAnnouncement[]>([
-    {
-      id: '1',
-      title: '🎉 HnieOJ 平台正式上线啦！',
-      type: 'NORMAL',
-      content: '欢迎大家使用...',
-      startTime: Date.now() - 86400000 * 2,
-      endTime: Date.now() + 86400000 * 30,
-      requireRead: true,
-      author: 'Admin',
-      updateTime: Date.now(),
-      isDisabled: false
-    },
-    {
-      id: '2',
-      title: '系统临时维护通知',
-      type: 'MAINTENANCE',
-      content: '将于今晚维护...',
-      startTime: Date.now() - 86400000 * 5,
-      endTime: Date.now() - 86400000 * 1,
-      requireRead: false,
-      author: 'DevOps',
-      updateTime: Date.now() - 86400000 * 2,
-      isDisabled: false
-    }
-  ]);
-
-  // --- 表单模型 ---
   const formModel = reactive({
     id: '',
     title: '',
     type: 'NORMAL' as AnnounceType,
-    dateRange: null as [number, number] | null,
+    timeRange: null as [number, number] | null,
+    legacyStartTime: null as number | null,
+    legacyEndTime: null as number | null,
+    timeRangeTouched: false,
+    published: false,
+    pinned: false,
     requireRead: false,
-    content: ''
-  });
+    content: '',
+  })
 
-  // --- 状态计算 Helper ---
+  const hasLegacySingleBound = computed(
+    () =>
+      !formModel.timeRangeTouched &&
+      ((formModel.legacyStartTime !== null) !== (formModel.legacyEndTime !== null)),
+  )
+
+  const onTimeRangeChange = (value: [number, number] | null) => {
+    formModel.timeRange = value
+    formModel.timeRangeTouched = true
+  }
+
   const getStatus = (row: GeneralAnnouncement) => {
-    // [修复] 使用 as const 断言字面量类型，匹配 Naive UI 的 Type 定义
-    if (row.isDisabled) return { label: '已停用', type: 'error' as const, isExpired: false };
-    
-    const now = Date.now();
-    if (row.startTime && now < row.startTime) return { label: '未开始', type: 'warning' as const, isExpired: false };
-    if (row.endTime && now > row.endTime) return { label: '已过期', type: 'default' as const, isExpired: true };
-    
-    return { label: '生效中', type: 'success' as const, isExpired: false };
-  };
+    if (row.isDisabled) return { label: '未公开', type: 'default' as const }
 
-  // --- 交互逻辑 ---
+    const now = Date.now()
+    if (row.startTime && now < row.startTime) return { label: '未开始', type: 'warning' as const }
+    if (row.endTime && now >= row.endTime) return { label: '已过期', type: 'default' as const }
+
+    return { label: '生效中', type: 'success' as const }
+  }
+
   const openCreateModal = () => {
-    modalMode.value = 'create';
-    formModel.id = '';
-    formModel.title = '';
-    formModel.content = '';
-    formModel.type = 'NORMAL';
-    formModel.requireRead = false;
-    formModel.dateRange = [Date.now(), Date.now() + 86400000 * 7];
-    showModal.value = true;
-  };
+    modalMode.value = 'create'
+    formModel.id = ''
+    formModel.title = ''
+    formModel.content = ''
+    formModel.type = 'NORMAL'
+    formModel.requireRead = false
+    formModel.timeRange = null
+    formModel.legacyStartTime = null
+    formModel.legacyEndTime = null
+    formModel.timeRangeTouched = false
+    formModel.published = false
+    formModel.pinned = false
+    showModal.value = true
+  }
 
   const handleEdit = (row: GeneralAnnouncement) => {
-    modalMode.value = 'edit';
-    formModel.id = row.id;
-    formModel.title = row.title;
-    formModel.content = row.content;
-    formModel.type = row.type;
-    formModel.requireRead = row.requireRead;
-    if (row.startTime && row.endTime) {
-      formModel.dateRange = [row.startTime, row.endTime];
-    } else {
-      formModel.dateRange = null;
-    }
-    showModal.value = true;
-  };
+    modalMode.value = 'edit'
+    formModel.id = row.id
+    formModel.title = row.title
+    formModel.content = row.content
+    formModel.type = row.type
+    formModel.requireRead = row.requireRead
+    formModel.pinned = row.pinned
+    formModel.legacyStartTime = row.startTime
+    formModel.legacyEndTime = row.endTime
+    formModel.timeRangeTouched = false
+    formModel.timeRange =
+      row.startTime && row.endTime ? [row.startTime, row.endTime] : null
+    showModal.value = true
+  }
 
-  const toggleActive = (row: GeneralAnnouncement) => {
-    row.isDisabled = !row.isDisabled;
-    row.updateTime = Date.now();
-    message.success(row.isDisabled ? '公告已停用' : '公告已激活');
-  };
+  function handleSubmit() {
+    return run(async () => {
+      const row = formModel
+      if (!row.title.trim()) throw new Error('请输入公告标题')
+      if (!row.content.trim()) throw new Error('请输入公告内容')
 
-  const handleSubmit = () => {
-    if (!formModel.title || !formModel.content) {
-      message.error('请填写完整信息');
-      return;
-    }
-    
-    loading.value = true;
-    setTimeout(() => {
-      const newData: GeneralAnnouncement = {
-        id: formModel.id || Date.now().toString(),
-        title: formModel.title,
-        type: formModel.type,
-        content: formModel.content,
-        requireRead: formModel.requireRead,
-        startTime: formModel.dateRange ? formModel.dateRange[0] : null,
-        endTime: formModel.dateRange ? formModel.dateRange[1] : null,
-        author: 'Admin',
-        updateTime: Date.now(),
-        isDisabled: false
-      };
-
-      if (modalMode.value === 'create') {
-        generalAnnouncements.value.unshift(newData);
-        message.success('发布成功');
-      } else {
-        const index = generalAnnouncements.value.findIndex(i => i.id === newData.id);
-        if (index !== -1) generalAnnouncements.value[index] = newData;
-        message.success('更新成功');
+      let startMs = 0
+      let endMs = 0
+      if (row.timeRange) {
+        ;[startMs, endMs] = row.timeRange
+        if (endMs <= startMs) throw new Error('停止展示时间必须晚于开始展示时间')
+      } else if (!row.timeRangeTouched && hasLegacySingleBound.value) {
+        startMs = row.legacyStartTime || 0
+        endMs = row.legacyEndTime || 0
       }
-      
-      showModal.value = false;
-      loading.value = false;
-    }, 500);
-  };
 
-  const handleDelete = (id: string) => {
-    generalAnnouncements.value = generalAnnouncements.value.filter(i => i.id !== id);
-    message.success('已删除');
-  };
-
-  const saveNewUserConfig = () => {
-    savingConfig.value = true;
-    setTimeout(() => {
-      savingConfig.value = false;
-      message.success('新用户欢迎页配置已更新');
-    }, 800);
-  };
+      await api(
+        '/posts' + (row.id ? '/' + row.id : ''),
+        {
+          kind: 'announcement',
+          title: row.title.trim(),
+          category: row.type,
+          body: row.content,
+          requireRead: row.requireRead,
+          pinned: row.pinned,
+          starts: Math.floor(startMs / 1000),
+          ends: Math.floor(endMs / 1000),
+          published: row.id ? undefined : row.published,
+        },
+        row.id ? 'PUT' : 'POST',
+      )
+      showModal.value = false
+      message.success('公告已保存')
+      await list.refresh()
+    })
+  }
+  const toggleActive = (row: GeneralAnnouncement) =>
+    run(() => list.setPublished(row.id, row.isDisabled), '发布状态已保存')
+  const handleDelete = (id: string) =>
+    run(async () => {
+      await api('/posts/' + id, undefined, 'DELETE')
+      await list.refresh()
+    })
+  const saveNewUserConfig = () =>
+    loadData(savingConfig, async () => {
+      await api(
+        '/admin/config',
+        {
+          welcomeEnabled: newUserConfig.enabled,
+          welcomeBody: newUserConfig.content,
+          welcomeRequired: newUserConfig.requireRead,
+        },
+        'PUT',
+      )
+      message.success('已保存')
+    })
 
   return {
-    loading,
+    ...list,
+    submitting,
     savingConfig,
     showModal,
     modalMode,
     newUserConfig,
     generalAnnouncements,
     formModel,
+    hasLegacySingleBound,
+    onTimeRangeChange,
     openCreateModal,
     handleEdit,
     toggleActive,
     handleSubmit,
     handleDelete,
     saveNewUserConfig,
-    getStatus
-  };
+    getStatus,
+  }
 }

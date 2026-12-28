@@ -18,6 +18,11 @@ export default defineConfigWithVueTs(
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
   {
+    name: 'tests/commonjs',
+    files: ['scripts/*.cjs'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     name: 'app/custom-rules',
     rules: {
       'vue/multi-word-component-names': 'off',

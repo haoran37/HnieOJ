@@ -30,18 +30,22 @@ import createAlignPlugin from '@kangc/v-md-editor/lib/plugins/align'
 import 'vfonts/Lato.css'
 import 'vfonts/FiraCode.css'
 
+// Vite 8 (Rolldown) strict ESM interop leaves Babel CJS default exports wrapped under `.default`.
+const unwrapCjsDefault = <T>(mod: T): T =>
+  mod && typeof mod === 'object' && 'default' in mod ? (mod as { default: T }).default : mod
+
 // 先加载主题再加载插件
 VMdEditor.use(githubTheme, { Hljs: hljs, extend: imageWidths })
-VMdEditor.use(createTipPlugin())
-VMdEditor.use(createLineNumbertPlugin())
-VMdEditor.use(createAlignPlugin())
+VMdEditor.use(unwrapCjsDefault(createTipPlugin)())
+VMdEditor.use(unwrapCjsDefault(createLineNumbertPlugin)())
+VMdEditor.use(unwrapCjsDefault(createAlignPlugin)())
 
 VMdPreview.use(githubTheme, { Hljs: hljs, extend: imageWidths })
-VMdPreview.use(createKatexPlugin())
-VMdPreview.use(createCopyCodePlugin())
-VMdPreview.use(createTipPlugin())
-VMdPreview.use(createLineNumbertPlugin())
-VMdPreview.use(createAlignPlugin())
+VMdPreview.use(unwrapCjsDefault(createKatexPlugin)())
+VMdPreview.use(unwrapCjsDefault(createCopyCodePlugin)())
+VMdPreview.use(unwrapCjsDefault(createTipPlugin)())
+VMdPreview.use(unwrapCjsDefault(createLineNumbertPlugin)())
+VMdPreview.use(unwrapCjsDefault(createAlignPlugin)())
 
 const app = createApp(App)
 

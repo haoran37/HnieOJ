@@ -391,6 +391,11 @@ export const adminRouters: RouteRecordRaw = {
           meta: { title: '编辑比赛', hideInMenu: true, activeMenu: 'AdminContestList' },
           component: () => import('@/views/admin/ContestManage/ContestList/components/ContestEdit.vue') },
         {
+          path: 'similarity/:id',
+          name: 'AdminSimilarity',
+          meta: { title: '赛后查重', hideInMenu: true, activeMenu: 'AdminContestList' },
+          component: () => import('@/views/admin/ContestManage/Similarity.vue') },
+        {
           path: 'achievement',
           name: 'AdminContestAchievement',
           meta: { title: '添加比赛成就' },
@@ -450,6 +455,16 @@ export const adminRouters: RouteRecordRaw = {
           name: 'AdminService',
           meta: { title: '判题机管理' },
           component: () => import('@/views/admin/SystemManage/Service.vue') },
+        {
+          path: 'scores',
+          name: 'AdminScores',
+          meta: { title: '评分与贡献' },
+          component: () => import('@/views/admin/SystemManage/Scores.vue') },
+        {
+          path: 'jplag',
+          name: 'AdminJPlag',
+          meta: { title: '代码查重管理' },
+          component: () => import('@/views/admin/SystemManage/JPlag.vue') },
         {
           path: 'config',
           name: 'AdminConfig',

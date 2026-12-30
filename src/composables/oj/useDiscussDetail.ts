@@ -81,12 +81,16 @@ export function useDiscussDetail(id: () => string, manage: () => number | undefi
       busy.value = false
     }
   }
-  const handleVote = (target: number, direction: string) =>
-    change(
+  function handleVote(target: number, direction: string) {
+    const current = post.value?.id === target ? post.value : answers.value?.rows.find(a => a.id === target)
+    const requested = direction === 'up' ? 1 : -1
+    return change(
       '/posts/' + target + '/vote',
-      { direction: direction === 'up' ? 1 : -1 },
+      { direction: current?.direction === requested ? 0 : requested,
+        requestId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') },
       post.value?.id === target ? reloadPost : reloadAnswers,
     )
+  }
   const submitAnswer = (body: string) =>
     change('/posts', { parent: post.value?.id, body }, reloadAnswers)
   return {

@@ -51,7 +51,8 @@ export const useUserStore = defineStore('user', () => {
   const accountActionsEnabled = computed(() => !config.value.maintenanceMode && !config.value.contestId)
   const canRegister = computed(() => accountActionsEnabled.value && config.value.registration !== 'closed')
   const canResetPassword = computed(() => accountActionsEnabled.value && !!config.value.passwordResetEnabled)
-  const rating = ref(0)
+  const legacyRating = ref(false)
+  const rating = ref<number | null>(null)
   const contribution = ref(0)
   const clockOffsetMs = ref(0)
   const isContestLocked = computed(() => Boolean(config.value.contestId) && !isAdmin.value)
@@ -138,7 +139,8 @@ export const useUserStore = defineStore('user', () => {
     userInfo.value = guest()
     acceptedProblems.value.clear()
     wrongProblems.value.clear()
-    rating.value = contribution.value = 0
+    rating.value = null
+    contribution.value = 0
   }
 
   async function refresh() {
@@ -172,6 +174,7 @@ export const useUserStore = defineStore('user', () => {
       if (current !== generation) return
       acceptedProblems.value = new Set(summary.solved)
       wrongProblems.value = new Set(summary.wrong)
+      legacyRating.value = !!summary.legacy
       rating.value = summary.rating
       contribution.value = summary.contribution
     } catch {
@@ -197,6 +200,7 @@ export const useUserStore = defineStore('user', () => {
     canRegister,
     canResetPassword,
     syncConfig,
+    legacyRating,
     rating,
     contribution,
     acceptedProblems,

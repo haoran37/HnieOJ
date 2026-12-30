@@ -175,6 +175,10 @@ export async function readActivity(id: string) {
     ...(a.kind === 'contest'
       ? {
           auth: a.scope === 'EXTERNAL' ? 'External' : a.scope === 'USER' ? 'User' : 'Internal',
+          autoSimilarityCheck: Boolean(a.autoSimilarityCheck),
+          ratingEnabled: Boolean(a.ratingEnabled),
+          ratingLocked: Boolean(a.ratingLocked),
+          ratingMaterials: a.ratingMaterials || '',
           type: a.rule === 'OI' ? 'IOI' : 'ACM',
           accessMode:
             a.accessMode === 'private' || a.accessMode === 'password'
@@ -201,6 +205,9 @@ export async function readActivity(id: string) {
   }
 }
 interface Form {
+  autoSimilarityCheck?: boolean
+  ratingEnabled?: boolean
+  ratingMaterials?: string
   title: string
   description: string
   status: boolean
@@ -300,6 +307,11 @@ export async function saveActivity(kind: string, f: Form, id?: string) {
     rule: kind === 'contest' ? (f.type === 'IOI' ? 'OI' : 'ACM') : f.rule || (kind === 'homework' ? 'OI' : 'ACM'),
     public: f.status,
     accessMode: isContest ? accessMode : undefined,
+    ...(kind === 'contest' ? {
+      autoSimilarityCheck: !external && Boolean(f.autoSimilarityCheck),
+      ratingEnabled: !external && Boolean(f.ratingEnabled),
+      ratingMaterials: !external && f.ratingEnabled ? f.ratingMaterials?.trim() : '',
+    } : {}),
     ipRestricted: !external && Boolean(f.ipRestricted),
     ipWhitelist: !external && f.ipRestricted ? ipWhitelist : [],
     teamSize: effectiveTeamSize,

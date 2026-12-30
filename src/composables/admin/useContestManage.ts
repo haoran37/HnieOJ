@@ -115,9 +115,10 @@ export function useContestList() {
     {
       title: '编号',
       key: 'contestId',
-      width: 100,
+      width: 92,
+      fixed: 'left',
       render(row: any) {
-        return h('span', { class: 'oj-mono', style: 'color: var(--oj-text-primary)' }, row.contestId)
+        return h('span', { class: 'oj-mono oj-tabular', style: 'color: var(--oj-text-primary)' }, row.contestId)
       },
     },
     {
@@ -227,7 +228,7 @@ export function useContestList() {
     {
       title: '操作',
       key: 'actions',
-      width: 216,
+      width: 268,
       fixed: 'right' as const,
       render(row: any) {
         return h(
@@ -246,6 +247,12 @@ export function useContestList() {
                 { default: () => '编辑' },
               ),
               publicationButton(row),
+              row.scope !== 'EXTERNAL' && row.end > 0 && row.end * 1000 <= Date.now()
+                ? h(NButton, {
+                    size: 'tiny', secondary: true, type: 'info',
+                    onClick: () => router.push({ name: 'AdminSimilarity', params: { id: row.id } }),
+                  }, { default: () => '赛后查重' })
+                : null,
               h(
                 NPopconfirm,
                 {
@@ -302,6 +309,10 @@ export function useContestForm() {
     freeze: 0,
     freezeEnabled: false,
     rankPrivate: false,
+    autoSimilarityCheck: false,
+    ratingEnabled: false,
+    ratingLocked: false,
+    ratingMaterials: '',
     rankName: 'username',
     teamSize: 1,
     teamMode: 'single' as 'single' | 'team',

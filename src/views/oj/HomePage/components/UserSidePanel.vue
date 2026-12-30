@@ -9,7 +9,7 @@
         <div class="stat-line">
           <n-icon :size="22" class="stat-icon blue-icon"><BarChartIcon /></n-icon>
           <span class="stat-label">评分:</span>
-          <span class="stat-value oj-tabular">{{ userInfo.rating }}</span>
+          <span class="stat-value oj-tabular"><span v-if="user.legacyRating">{{ userInfo.rating }}</span><RatingValue v-else :value="userInfo.rating" /></span>
         </div>
         <div class="stat-line">
           <n-icon :size="22" class="stat-icon red-icon"><RibbonIcon /></n-icon>
@@ -47,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import RatingValue from '@/components/RatingValue.vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/userStore'

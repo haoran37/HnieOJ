@@ -11,9 +11,10 @@
         <n-card title="评分趋势" :bordered="false" size="small" class="chart-card">
           <template #header-extra>
             <span class="rank-info">
-              当前评分：<strong class="oj-mono oj-tabular primary">{{ profile?.rating || 0 }}</strong>
+              当前评分：<RatingValue v-if="profile && !profile.legacy" :value="profile.rating" /><span v-else>{{ profile?.rating ?? "—" }}</span>
             </span>
           </template>
+          <n-text v-if="profile?.release" depth="3">题族 {{ profile.families }} · 练习 {{ profile.families ? profile.practice : '—' }} · 暂扣 {{ profile.hold }} · 有效比赛 {{ profile.contests }} 场 · 已确认 {{ profile.confirmed ?? '—' }} · 峰值 {{ profile.peak ?? '—' }}</n-text>
           <div v-if="ratingPoints.length" class="chart-box">
             <v-chart :option="ratingOption" autoresize />
           </div>
@@ -28,6 +29,7 @@
               当前贡献：<strong class="oj-mono oj-tabular success">{{ profile?.contribution || 0 }}</strong>
             </span>
           </template>
+          <n-text v-if="profile?.release" depth="3">本月 {{ profile.monthContribution }} · 获赞 {{ profile.likes }} · 旧制净票 {{ profile.legacyVotes }}</n-text>
           <div v-if="contributionPoints.length" class="chart-box">
             <v-chart :option="contributionOption" autoresize />
           </div>
@@ -79,6 +81,7 @@
 </template>
 
 <script setup lang="ts">
+import RatingValue from '@/components/RatingValue.vue'
 import { computed, inject } from 'vue'
 import VChart from '@/utils/echarts'
 import * as echarts from 'echarts/core'
@@ -198,7 +201,7 @@ const ratingOption = computed(() => {
     grid: { top: '12%', left: '2%', right: '4%', bottom: '6%', containLabel: true },
     xAxis: {
       type: 'category',
-      data: list.map((p) => p.day),
+      data: list.map((p) => p.day + ' ' + (p.reason || '')),
       axisLabel: { color: axisLabelColor, fontSize: 10 },
       axisLine: { lineStyle: { color: dark ? 'rgba(255,255,255,0.1)' : '#e6e9ef' } },
     },

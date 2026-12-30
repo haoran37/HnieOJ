@@ -3,6 +3,9 @@ import type { Ranking } from '@/utils/dto'
 import { computed, ref } from 'vue'
 
 interface MetricRanking {
+  rank: number
+  release: number
+  updated: number
   id: number
   username: string
   name: string
@@ -11,6 +14,8 @@ interface MetricRanking {
 }
 
 export interface RankUser {
+  release?: number
+  updated?: number
   uid: number
   rank: number
   studentId: string
@@ -35,13 +40,13 @@ export function useRankList(filters: () => Record<string, string | undefined>) {
     (total ? (100 * count) / total : 0).toFixed(2) + '%'
   const listData = computed<RankUser[]>(() =>
     (data.value?.rows ?? []).map((user, index) => ({
-      rank: (page.value - 1) * pageSize.value + index + 1,
+      rank: 'rank' in user ? user.rank : (page.value - 1) * pageSize.value + index + 1,
       uid: user.id,
       studentId: user.username,
       className: user.class,
       name: user.name,
       ...('points' in user
-        ? { points: user.points }
+        ? { points: user.points, release: user.release, updated: user.updated }
         : {
             solved: user.solved,
             submitted: user.total,

@@ -29,15 +29,15 @@
             <th style="width: 44px">#</th>
             <th>专业</th>
             <th>姓名</th>
-            <th style="width: 72px; text-align: right">评分</th>
+            <th style="width: 100px; text-align: right">评分</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="(user, index) in ratingList" :key="index">
-            <td class="index-col oj-tabular">{{ index + 1 }}</td>
+            <td class="index-col oj-tabular">{{ user.rank ?? index + 1 }}</td>
             <td class="major-col">{{ user.major || '—' }}</td>
             <td class="name-col">{{ user.name }}</td>
-            <td class="score-col oj-tabular">{{ user.score }}</td>
+            <td class="score-col oj-tabular"><RatingValue v-if="user.release" :value="user.score" /><span v-else>{{ user.score }}</span></td>
           </tr>
         </tbody>
       </n-table>
@@ -47,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import RatingValue from '@/components/RatingValue.vue'
 import { api, loadData } from '@/utils/api'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -54,6 +55,8 @@ import { BarChartOutline as BarChartIcon } from '@vicons/ionicons5'
 import BoardCard from '@/components/BoardCard.vue'
 
 interface RatingUser {
+  rank: number
+  release: number
   major: string
   name: string
   score: number

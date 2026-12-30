@@ -10,6 +10,11 @@
       </div>
       <div v-if="!(isEdit && loadError)" class="bar-right">
         <n-button
+          v-if="isEdit && !isExternal && savedEnd && savedEnd <= now"
+          size="small" secondary
+          @click="router.push({ name: 'AdminSimilarity', params: { id: contestId } })"
+        >赛后查重</n-button>
+        <n-button
           v-if="isEdit && !isExternal"
           size="small"
           secondary
@@ -54,7 +59,7 @@
 
           <n-form :model="formValue" label-placement="top" size="small">
             <n-form-item label="比赛归属">
-              <n-radio-group v-model:value="formValue.auth" size="small">
+              <n-radio-group v-model:value="formValue.auth" size="small" :disabled="rulesLocked">
                 <n-radio-button v-for="opt in authOptions" :disabled="opt.disabled" :key="opt.value" :value="opt.value">
                   {{ opt.label }}
                 </n-radio-button>
@@ -74,6 +79,7 @@
               <n-form-item label="比赛时间" required>
                 <n-date-picker
                   v-model:value="formValue.timeRange"
+                  :disabled="rulesLocked"
                   type="datetimerange"
                   clearable
                   style="width: 100%"
@@ -124,7 +130,7 @@
 
             <div class="grid-2">
               <n-form-item label="赛制" label-placement="top">
-                <n-radio-group v-model:value="formValue.type" size="small">
+                <n-radio-group v-model:value="formValue.type" size="small" :disabled="rulesLocked">
                   <n-radio-button v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
                     {{ opt.label }}
                   </n-radio-button>
@@ -134,6 +140,7 @@
               <n-form-item label="参赛形式" label-placement="top">
                 <n-radio-group
                   :value="formValue.teamMode"
+                  :disabled="rulesLocked"
                   size="small"
                   @update:value="handleTeamModeChange"
                 >
@@ -178,7 +185,34 @@
                 />
               </n-form-item>
             </div>
+            <div class="grid-2">
+              <div>
+                <n-form-item label="赛后自动查重" label-placement="top">
+                  <n-switch v-model:value="formValue.autoSimilarityCheck" size="small" />
+                </n-form-item>
+                <div class="field-hint">比赛结束且评测完成后，按题目和语言比较计分代码。相似度仅供复核。</div>
+                <div v-if="formValue.autoSimilarityCheck && !tool?.ready" class="field-hint">
+                  {{ tool?.message || '查重服务尚未就绪' }}。可以先保存，请管理员检查配置并启用调度。
+                </div>
+              </div>
+              <div>
+                <n-form-item label="计入个人 Rating" label-placement="top">
+                  <div class="inline-switch-field">
+                    <n-switch v-model:value="formValue.ratingEnabled" size="small"
+                      :disabled="isTeamContest || formValue.ratingLocked" />
+                    <span class="field-hint">{{ formValue.ratingLocked ? '声明已锁定' : isTeamContest ? '团队赛不计分' : '赛前声明，开赛后锁定' }}</span>
+                  </div>
+                </n-form-item>
+                <div v-if="formValue.ratingEnabled">
+                  <div class="field-hint">仅限统一时段独立参赛，至少两个独立题族。赛后需确认赛果。</div>
+                  <n-input v-model:value="formValue.ratingMaterials" type="textarea" :rows="2"
+                    :disabled="formValue.ratingLocked" :maxlength="500" show-count
+                    placeholder="请填写允许使用的资料范围（必填）" />
+                </div>
+              </div>
+            </div>
           </n-card>
+          <ContestRating v-if="isEdit && contestId && editBaseline" :id="contestId" :dirty="isEditDirty" />
 
           <!-- 3. 参赛权限与安全控制 -->
           <n-card :bordered="false" class="section-card">
@@ -268,7 +302,11 @@
                 <span>题目编排（{{ formValue.problems.length }} 题）</span>
               </div>
             </template>
-            <ProblemConfig
+            <div v-if="rulesLocked">
+              <div class="field-hint">计分题目已锁定</div>
+              <div v-for="p in formValue.problems" :key="p.problemId">{{ p.displayId }} · {{ p.problemId }} {{ p.title }}</div>
+            </div>
+            <ProblemConfig v-else
               editable-labels
               enable-picker
               v-model:modelValue="problemInput"
@@ -428,7 +466,8 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import { useContestForm } from '@/composables/admin/useContestManage'
-import { downloadBlob, message } from '@/utils/api'
+import { confirmAction, downloadBlob, message, useData } from '@/utils/api'
+import ContestRating from './ContestRating.vue'
 import { copyToClipboard } from '@/utils/clipboard'
 import { dialog } from '@/utils/discreteApi'
 import type { GeneratedAccountRow } from '@/components/BatchAccountGenerateModal.vue'
@@ -485,6 +524,16 @@ const accessModeCards: Array<{
 
 const isExternal = computed(() => formValue.auth === 'External')
 const isTeamContest = computed(() => formValue.teamMode === 'team')
+const rulesLocked = computed(() => formValue.ratingLocked && formValue.ratingEnabled)
+const savedEnd = ref(0)
+const store = useUserStore()
+const now = ref(Date.now() + store.clockOffsetMs)
+const clock = window.setInterval(() => { now.value = Date.now() + store.clockOffsetMs }, 5000)
+onBeforeUnmount(() => window.clearInterval(clock))
+let autoBefore = false
+const { data: tool } = useData<{ ready: boolean; message: string }>(
+  () => formValue.autoSimilarityCheck && !isExternal.value ? '/admin/jplag' : '',
+)
 
 const restoredDraft = ref(false)
 const editBaseline = ref('')
@@ -532,6 +581,9 @@ function clearLocalDraft() {
   formValue.freezeEnabled = false
   formValue.freeze = 0
   formValue.rankPrivate = false
+  formValue.autoSimilarityCheck = false
+  formValue.ratingEnabled = false
+  formValue.ratingMaterials = ''
   formValue.rankName = 'username'
   formValue.ipRestricted = false
   formValue.ipWhitelistText = ''
@@ -620,6 +672,7 @@ const handleTeamModeChange = (mode: 'single' | 'team') => {
   })
   const apply = () => {
     formValue.teamMode = mode
+    if (mode === 'team') formValue.ratingEnabled = false
     formValue.teamSize = mode === 'team' ? 2 : 1
     if (mode === 'team') {
       formValue.accessMode = 'private'
@@ -737,7 +790,19 @@ function goListAfterCreate() {
   void router.push('/admin/contest/list')
 }
 
-const submitForm = () =>
+const submitForm = () => {
+  if (!isExternal.value && formValue.ratingEnabled && !formValue.ratingLocked) {
+    if (!formValue.ratingMaterials.trim()) return message.warning('请填写允许使用的资料范围')
+    if (formValue.problems.length < 2) return message.warning('计分比赛至少需要两个独立题族')
+  }
+  if (!isExternal.value && !autoBefore && formValue.autoSimilarityCheck && formValue.timeRange &&
+    formValue.timeRange[1] <= Date.now() + store.clockOffsetMs) {
+    return confirmAction('开启赛后自动查重', '比赛已结束，保存后将补跑当前赛果。确认继续？', saveContest)
+  }
+  return saveContest()
+}
+
+const saveContest = () =>
   handleSubmit(
     props.isEdit,
     props.contestId,
@@ -809,6 +874,8 @@ onMounted(async () => {
   if (props.isEdit && props.contestId) {
     const ok = await loadData(props.contestId)
     if (ok) {
+      autoBefore = formValue.autoSimilarityCheck
+      savedEnd.value = formValue.timeRange?.[1] || 0
       if (formValue.teamMode === 'team') {
         formValue.accessMode = 'private'
       }
@@ -872,6 +939,7 @@ onBeforeUnmount(() => {
   .bar-left,
   .bar-right {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
   }

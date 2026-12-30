@@ -2,6 +2,7 @@ export interface ProblemRow {
   id: string
   title: string
   difficulty: string
+  difficultyRating?: number
   tags: string[]
   passRate: number
   accepted?: number

@@ -119,6 +119,7 @@ export interface Row {
   id: string
   title: string
   difficulty: number
+  difficultyRating?: number
   tags: string[]
   source: string
   public: boolean
@@ -195,6 +196,10 @@ export interface Ranking {
   total: number
 }
 export interface Activity {
+  autoSimilarityCheck?: boolean
+  ratingEnabled?: boolean
+  ratingMaterials?: string
+  ratingLocked?: boolean
   trainingOrder: number
   classIds: string[]
   classNames?: string[]
@@ -249,6 +254,7 @@ export interface ActivityDetail {
     score: number
     tags: string[]
     difficulty: number
+    difficultyRating?: number
     accepted: number
     submitted: number
     solved: boolean
@@ -408,14 +414,26 @@ export interface Award {
 
 export interface Profile {
   distribution: { name: string; value: number }[]
-  points: { day: string; points: number }[]
+  points: { day: string; points: number; reason?: string }[]
   votes: { day: string; points: number }[]
   user: User
   solved: string[]
   wrong: string[]
   awards: string[]
   awardDetails: Award[]
-  rating: number
+  rating: number | null
+  release?: number
+  updated?: number
+  legacy?: boolean
+  peak?: number | null
+  practice?: number
+  confirmed?: number | null
+  contests?: number
+  families?: number
+  hold?: number
+  likes?: number
+  monthContribution?: number
+  legacyVotes?: number
   contribution: number
   history: Record<string, number>
 }

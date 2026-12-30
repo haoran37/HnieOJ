@@ -3,7 +3,7 @@ import { UserRole } from '@/stores/userStore'
 const adminOnly = new Set([
   'AdminAnnouncement', 'AdminNotice', 'AdminUserList', 'AdminOrganization',
   'AdminUserRegistration', 'AdminUserChange', 'AdminUserAchievement',
-  'AdminPermission', 'AdminDiscussList', 'AdminConfig', 'AdminContestAchievement',
+  'AdminPermission', 'AdminDiscussList', 'AdminConfig', 'AdminScores', 'AdminContestAchievement',
 ])
 
 export function canAccessAdmin(name: string, role: UserRole) {

@@ -34,7 +34,7 @@
         </thead>
         <tbody>
           <tr v-for="(user, index) in contributionList" :key="index">
-            <td class="index-col oj-tabular">{{ index + 1 }}</td>
+            <td class="index-col oj-tabular">{{ user.rank ?? index + 1 }}</td>
             <td class="major-col">{{ user.major || '—' }}</td>
             <td class="name-col">{{ user.name }}</td>
             <td class="score-col oj-tabular">{{ user.contribution }}</td>
@@ -54,6 +54,8 @@ import { RibbonOutline as RibbonIcon } from '@vicons/ionicons5'
 import BoardCard from '@/components/BoardCard.vue'
 
 interface ContributionUser {
+  rank: number
+  release: number
   major: string
   name: string
   contribution: number

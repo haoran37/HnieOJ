@@ -3,7 +3,8 @@ import { useRouter } from 'vue-router'
 import { NButton, NTag, NSpace, useMessage, NPopconfirm, type DataTableColumns } from 'naive-ui'
 import { api, downloadBlob, confirmAction, pageData, useAction } from '@/utils/api'
 import { useUserStore } from '@/stores/userStore'
-import { date, type ProblemRow } from '@/utils/dto'
+import { date, levels, type ProblemRow } from '@/utils/dto'
+import { getDifficultyBadgeStyle, resolveDifficultyRating } from '@/utils/difficulty'
 
 export type AdminProblemTableRow = ProblemRow & {
   problemId: string
@@ -178,6 +179,35 @@ export function useProblemManage() {
       key: 'title',
       minWidth: 220,
       ellipsis: { tooltip: true },
+    },
+    {
+      title: '难度',
+      key: 'difficulty',
+      width: 112,
+      align: 'center',
+      render(row) {
+        const label = levels[row.difficulty] || '未知'
+        const rating = resolveDifficultyRating(row.difficulty, row.difficultyRating)
+        return h(
+          NTag,
+          { color: getDifficultyBadgeStyle(label), size: 'small', style: { fontWeight: 600 } },
+          {
+            default: () => [
+              h('span', label),
+              rating != null
+                ? h(
+                    'span',
+                    {
+                      class: 'oj-mono oj-tabular',
+                      style: { marginLeft: '4px', opacity: 0.85, fontSize: '11.5px', fontWeight: 500 },
+                    },
+                    String(rating),
+                  )
+                : null,
+            ],
+          },
+        )
+      },
     },
     {
       title: '创建者',

@@ -37,6 +37,7 @@ export function useProblemsList() {
     (data.value?.rows ?? []).map((r) => ({
       ...r,
       difficulty: levels[r.difficulty] || '',
+      difficultyRating: r.difficultyRating,
       passRate: r.total ? Math.round((r.accepted * 100) / r.total) : 0,
       rate: r.total ? ((r.accepted / r.total) * 100).toFixed(1) + '%' : '—',
     })),

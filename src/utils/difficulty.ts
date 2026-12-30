@@ -4,6 +4,22 @@ export interface DifficultyBadgeStyle {
   borderColor: string
 }
 
+const DEFAULT_RATINGS_BY_LABEL: Record<string, number> = {
+  入门: 800,
+  简单: 1200,
+  中等: 1600,
+  困难: 2000,
+  挑战: 2600,
+}
+
+const DEFAULT_RATINGS_BY_LEVEL: Record<number, number> = {
+  1: 800,
+  2: 1200,
+  3: 1600,
+  4: 2000,
+  5: 2600,
+}
+
 const DIFFICULTY_STYLES: Record<string, DifficultyBadgeStyle> = {
   入门: {
     color: 'var(--oj-diff-entry-bg)',
@@ -40,4 +56,21 @@ const DEFAULT_STYLE: DifficultyBadgeStyle = {
 
 export function getDifficultyBadgeStyle(difficulty: string): DifficultyBadgeStyle {
   return DIFFICULTY_STYLES[difficulty] ?? DEFAULT_STYLE
+}
+
+export function getDefaultDifficultyRating(difficulty: string | number): number | null {
+  if (typeof difficulty === 'number') {
+    return DEFAULT_RATINGS_BY_LEVEL[difficulty] ?? null
+  }
+  return DEFAULT_RATINGS_BY_LABEL[difficulty] ?? null
+}
+
+export function resolveDifficultyRating(
+  difficulty: string | number,
+  apiRating?: number | null,
+): number | null {
+  if (typeof apiRating === 'number' && apiRating > 0) {
+    return apiRating
+  }
+  return getDefaultDifficultyRating(difficulty)
 }

@@ -90,7 +90,7 @@
             :columns="columns"
             :data="tableData"
             :loading="loading"
-            :scroll-x="1120"
+            :scroll-x="1240"
             class="problem-table"
           />
         </div>

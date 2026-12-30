@@ -1,6 +1,7 @@
 import type { FormInst } from 'naive-ui'
 import type { Problem, TestPair } from '@/utils/dto'
 import { languages, levels, options } from '@/utils/dto'
+import { getDefaultDifficultyRating } from '@/utils/difficulty'
 import { api, loadData } from '@/utils/api'
 import { useRoute, useRouter } from 'vue-router'
 import { ref, reactive, onMounted, computed } from 'vue'
@@ -23,7 +24,10 @@ export function useProblemForm() {
   const showAlgorithmModal = ref(false)
 
   const languageOptions = options(languages)
-  const difficultyOptions = levels.slice(1).map((label, index) => ({ label, value: index + 1 }))
+  const difficultyOptions = levels.slice(1).map((label, index) => {
+    const rating = getDefaultDifficultyRating(index + 1)
+    return { label: rating != null ? `${label} (${rating})` : label, value: index + 1 }
+  })
 
   const problem = reactive({
     judgeMode: 'default',

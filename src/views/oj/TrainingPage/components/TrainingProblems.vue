@@ -20,7 +20,7 @@
         :loading="effectiveLoading"
         :row-key="(row: ProblemRow) => row.id"
         :bordered="false"
-        :scroll-x="820"
+        :scroll-x="860"
         class="custom-table"
       />
     </div>

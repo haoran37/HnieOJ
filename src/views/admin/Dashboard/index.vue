@@ -96,12 +96,12 @@
         <n-gi>
           <n-card :bordered="false" size="small" class="kpi-card h-full">
             <div class="kpi-top">
-              <span class="kpi-icon is-blue"><n-icon :size="18"><CodeSlashOutline /></n-icon></span>
-              <n-tag size="small" :bordered="false" type="success" class="oj-tabular">
+              <span class="kpi-title">今日提交</span>
+              <n-tag size="small" :color="KPI_NEUTRAL_TAG" class="oj-tabular">
                 通过率 {{ results.accepted }}
               </n-tag>
             </div>
-            <n-statistic label="今日提交" :value="coreMetrics.todaySubmissions" class="kpi-stat" />
+            <div class="kpi-value oj-tabular">{{ coreMetrics.todaySubmissions }}</div>
             <div class="kpi-footer oj-tabular">
               <span>累计 {{ coreMetrics.totalSubmissions }}</span>
               <span class="footer-dot" aria-hidden="true" />
@@ -113,12 +113,12 @@
         <n-gi>
           <n-card :bordered="false" size="small" class="kpi-card h-full">
             <div class="kpi-top">
-              <span class="kpi-icon is-emerald"><n-icon :size="18"><PeopleOutline /></n-icon></span>
-              <n-tag size="small" :bordered="false" type="info" class="oj-tabular">
+              <span class="kpi-title">今日登录人数</span>
+              <n-tag size="small" :color="KPI_NEUTRAL_TAG" class="oj-tabular">
                 活跃率 {{ dauPercent }}
               </n-tag>
             </div>
-            <n-statistic label="今日登录人数" :value="coreMetrics.dau" class="kpi-stat" />
+            <div class="kpi-value oj-tabular">{{ coreMetrics.dau }}</div>
             <div class="kpi-footer oj-tabular">
               <span>有效用户 {{ coreMetrics.totalUsers }}</span>
               <span class="footer-dot" aria-hidden="true" />
@@ -130,12 +130,7 @@
         <n-gi>
           <n-card v-if="operations" :bordered="false" size="small" class="kpi-card h-full">
             <div class="kpi-top">
-              <span
-                class="kpi-icon"
-                :class="judgeOffline ? 'is-red' : operations.queue.waiting > 0 ? 'is-amber' : 'is-slate'"
-              >
-                <n-icon :size="18"><LayersOutline /></n-icon>
-              </span>
+              <span class="kpi-title">排队中</span>
               <n-tag
                 v-if="judgeOffline"
                 size="small"
@@ -147,14 +142,13 @@
               <n-tag
                 v-else
                 size="small"
-                :bordered="false"
-                :type="operations.queue.waiting > 0 ? 'warning' : 'default'"
+                :color="KPI_NEUTRAL_TAG"
                 class="oj-tabular"
               >
                 执行中 {{ operations.queue.running }}
               </n-tag>
             </div>
-            <n-statistic label="排队中" :value="operations.queue.waiting" class="kpi-stat" />
+            <div class="kpi-value oj-tabular">{{ operations.queue.waiting }}</div>
             <div class="kpi-footer kpi-footer-between oj-tabular">
               <span>最久等待 {{ longestWait }}</span>
               <n-button
@@ -170,12 +164,12 @@
 
           <n-card v-else :bordered="false" size="small" class="kpi-card h-full">
             <div class="kpi-top">
-              <span class="kpi-icon is-indigo"><n-icon :size="18"><BookOutline /></n-icon></span>
-              <n-tag size="small" :bordered="false" class="oj-tabular">
+              <span class="kpi-title">公开题库</span>
+              <n-tag size="small" :color="KPI_NEUTRAL_TAG" class="oj-tabular">
                 题单 {{ coreMetrics.totalTrainings }}
               </n-tag>
             </div>
-            <n-statistic label="公开题库" :value="coreMetrics.totalProblems" class="kpi-stat" />
+            <div class="kpi-value oj-tabular">{{ coreMetrics.totalProblems }}</div>
             <div class="kpi-footer oj-tabular">
               <span>累计提交 {{ coreMetrics.totalSubmissions }}</span>
             </div>
@@ -185,18 +179,24 @@
         <n-gi>
           <n-card v-if="operations" :bordered="false" size="small" class="kpi-card h-full">
             <div class="kpi-top">
-              <span class="kpi-icon" :class="totalReviews > 0 ? 'is-amber' : 'is-emerald'">
-                <n-icon :size="18"><ClipboardOutline /></n-icon>
-              </span>
+              <span class="kpi-title">待审核</span>
               <n-tag
+                v-if="totalReviews > 0"
                 size="small"
                 :bordered="false"
-                :type="totalReviews > 0 ? 'warning' : 'success'"
+                type="warning"
               >
-                {{ totalReviews > 0 ? '待处理' : '已清空' }}
+                待处理
+              </n-tag>
+              <n-tag
+                v-else
+                size="small"
+                :color="KPI_NEUTRAL_TAG"
+              >
+                已清空
               </n-tag>
             </div>
-            <n-statistic label="待审核" :value="totalReviews" class="kpi-stat" />
+            <div class="kpi-value oj-tabular">{{ totalReviews }}</div>
             <div class="review-pills">
               <n-button
                 v-for="item in reviews"
@@ -214,14 +214,26 @@
 
           <n-card v-else :bordered="false" size="small" class="kpi-card h-full">
             <div class="kpi-top">
-              <span class="kpi-icon is-emerald">
-                <n-icon :size="18"><CheckmarkCircleOutline /></n-icon>
-              </span>
-              <n-tag size="small" :bordered="false" type="success" class="oj-tabular">
+              <span class="kpi-title">系统正常完成率</span>
+              <n-tag
+                v-if="results.failures > 0"
+                size="small"
+                :bordered="false"
+                type="error"
+                class="oj-tabular"
+              >
+                SE {{ results.failures }}
+              </n-tag>
+              <n-tag
+                v-else
+                size="small"
+                :color="KPI_NEUTRAL_TAG"
+                class="oj-tabular"
+              >
                 SE {{ results.failures }}
               </n-tag>
             </div>
-            <n-statistic label="系统正常完成率" :value="results.normal" class="kpi-stat" />
+            <div class="kpi-value oj-tabular">{{ results.normal }}</div>
             <div class="kpi-footer oj-tabular">
               <span>今日已判 {{ healthMetrics.completedToday }}</span>
             </div>
@@ -513,14 +525,10 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookOutline,
-  CheckmarkCircleOutline,
   ChevronForwardOutline,
-  ClipboardOutline,
-  CodeSlashOutline,
   CubeOutline,
   FlameOutline,
   HardwareChipOutline,
-  LayersOutline,
   LibraryOutline,
   PeopleOutline,
   PieChartOutline,
@@ -541,6 +549,12 @@ import {
 } from '@/composables/admin/useDashboard'
 
 defineOptions({ name: 'AdminDashboardPage' })
+
+const KPI_NEUTRAL_TAG = {
+  color: 'var(--oj-bg-muted)',
+  textColor: 'var(--oj-text-secondary)',
+  borderColor: 'var(--oj-border-color)',
+}
 
 const router = useRouter()
 const appStore = useAppStore()
@@ -764,7 +778,21 @@ function goEditTraining(id: string) {
   margin-bottom: 10px;
 }
 
-.kpi-icon,
+.kpi-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--oj-text-secondary);
+  line-height: 1.3;
+}
+
+.kpi-value {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--oj-text-primary);
+}
+
 .inventory-icon {
   width: 34px;
   height: 34px;
@@ -802,23 +830,6 @@ function goEditTraining(id: string) {
   &.is-slate {
     background: var(--oj-bg-subtle);
     color: var(--oj-text-secondary);
-  }
-}
-
-.kpi-stat {
-  :deep(.n-statistic-label) {
-    font-size: 12.5px;
-    color: var(--oj-text-secondary);
-    margin-bottom: 2px;
-  }
-
-  :deep(.n-statistic-value__content) {
-    font-size: 26px;
-    font-weight: 700;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-    color: var(--oj-text-primary);
   }
 }
 

@@ -7,6 +7,7 @@
             <span class="filter-label">筛选条件</span>
             <n-dropdown
               :options="difficultyOptions"
+              :render-label="renderDifficultyLabel"
               @select="(_: string | number, option: DropdownOption) => { localSearch.difficulty = String(option.label); triggerSearch() }"
             >
               <n-button
@@ -124,7 +125,7 @@
           :loading="loading"
           :row-key="(row: ProblemRow) => row.id"
           :bordered="false"
-          :scroll-x="820"
+          :scroll-x="860"
           class="custom-table"
         />
       </div>
@@ -154,14 +155,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, h, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronDownOutline as ChevronDown, SearchOutline as SearchIcon } from '@vicons/ionicons5'
 import type { DropdownOption } from 'naive-ui'
 import { useUserStore } from '@/stores/userStore'
 import { useProblemsList } from '@/composables/oj/useProblemsList'
 import { levels } from '@/utils/dto'
-import { getDifficultyBadgeStyle } from '@/utils/difficulty'
+import { getDefaultDifficultyRating, getDifficultyBadgeStyle } from '@/utils/difficulty'
 import { createColumns, sortProblemTags } from '@/utils/problemColumns'
 import TagSelectModal from '@/components/TagSelectModal.vue'
 import type { ProblemRow, ProblemSearchParams } from '@/types/problem'
@@ -183,6 +184,21 @@ const neutralChipColor = {
 }
 
 const difficultyOptions = levels.slice(1).map((label, index) => ({ label, key: index + 1 }))
+
+const renderDifficultyLabel = (option: DropdownOption) => {
+  const label = String(option.label || '')
+  const rating = getDefaultDifficultyRating(label)
+  return h(
+    'span',
+    { style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', minWidth: '88px' } },
+    [
+      h('span', label),
+      rating != null
+        ? h('span', { class: 'oj-mono oj-tabular', style: { fontSize: '12px', color: 'var(--oj-text-tertiary)' } }, String(rating))
+        : null,
+    ],
+  )
+}
 
 const sortedSelectedTags = computed(() => sortProblemTags(localSearch.tags))
 

@@ -46,6 +46,7 @@ export function useTrainingProblems() {
         title: p.title,
         tags: p.tags || [],
         difficulty: levels[p.difficulty] || '',
+        difficultyRating: p.difficultyRating,
         accepted: p.accepted,
         submitted: p.submitted,
         total: p.submitted,

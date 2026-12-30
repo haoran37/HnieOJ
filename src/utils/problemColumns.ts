@@ -2,7 +2,7 @@ import { h } from 'vue'
 import type { DataTableColumns } from 'naive-ui'
 import { NTag, NProgress, NTooltip } from 'naive-ui'
 import { getStatusConfig, renderStatusIcon } from '@/utils/statusUtils'
-import { getDifficultyBadgeStyle } from '@/utils/difficulty'
+import { getDifficultyBadgeStyle, resolveDifficultyRating } from '@/utils/difficulty'
 import type { ProblemRow } from '@/types/problem'
 
 const MAX_VISIBLE_TAGS = 3
@@ -189,9 +189,10 @@ export const createColumns = (
   {
     title: '难度',
     key: 'difficulty',
-    width: 88,
+    width: 116,
     align: 'center',
     render(row) {
+      const rating = resolveDifficultyRating(row.difficulty, row.difficultyRating)
       return h(
         NTag,
         {
@@ -199,7 +200,26 @@ export const createColumns = (
           size: 'small',
           style: { fontWeight: 600 },
         },
-        { default: () => row.difficulty || '未知' },
+        {
+          default: () => [
+            h('span', row.difficulty || '未知'),
+            rating != null
+              ? h(
+                  'span',
+                  {
+                    class: 'oj-mono oj-tabular',
+                    style: {
+                      marginLeft: '4px',
+                      opacity: 0.85,
+                      fontSize: '11.5px',
+                      fontWeight: 500,
+                    },
+                  },
+                  String(rating),
+                )
+              : null,
+          ],
+        },
       )
     },
   },

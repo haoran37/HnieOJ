@@ -1,21 +1,51 @@
 <template>
   <div class="judge-service-page">
     <n-space vertical :size="16">
-      <n-card :bordered="false" title="判题机管理">
+      <n-card :bordered="false" size="small">
+        <template #header>
+          <div class="card-header-title">
+            <n-badge
+              dot
+              :processing="Boolean(data?.running)"
+              :type="data ? (data.running ? 'success' : 'error') : 'default'"
+            />
+            <span>判题机管理</span>
+          </div>
+        </template>
         <template #header-extra>
-          <n-button size="small" :loading="loading" @click="reload">刷新</n-button>
+          <n-button size="small" type="primary" secondary :loading="loading" @click="reload">
+            <template #icon><n-icon><RefreshOutline /></n-icon></template>
+            刷新
+          </n-button>
         </template>
 
-        <n-alert v-if="error" type="error" class="mb-3">
+        <n-alert v-if="error" type="error" show-icon class="mb-3">
           {{ error }}
-          <n-button text @click="reload">重试</n-button>
+          <n-button text type="error" @click="reload">重试</n-button>
         </n-alert>
 
         <n-alert v-if="startupError && !data?.running" type="error" class="mb-3" closable @close="startupError = ''">
           {{ startupError }}
         </n-alert>
+
         <n-spin :show="loading && !data">
-          <n-space v-if="data" vertical :size="16">
+          <n-space v-if="data" vertical :size="14">
+            <div class="status-banner" :class="data.running ? 'is-ok' : 'is-down'">
+              <div class="banner-tags">
+                <n-tag :type="data.running ? 'success' : 'error'" :bordered="false" size="small">
+                  {{ data.running ? '运行中 · ' + data.running : '未连接' }}
+                </n-tag>
+                <n-tag v-if="data.hasUpdate" type="warning" :bordered="false" size="small">
+                  可更新至 v{{ data.latestVersion }}
+                </n-tag>
+                <n-tag size="small" :bordered="false">{{ modeLabel }}</n-tag>
+              </div>
+              <span class="banner-meta oj-mono">
+                <template v-if="data.external">外部服务接入</template>
+                <template v-else>go-judge {{ activeVersion }}</template>
+              </span>
+            </div>
+
             <n-descriptions label-placement="left" :column="1" bordered size="small" class="service-desc">
               <n-descriptions-item label="运行状态">
                 <n-space align="center" :size="8">
@@ -64,18 +94,60 @@
                 停止判题机
               </n-button>
             </n-space>
-            <n-text v-else depth="3" style="font-size: 13px">
-              本机模式下，超级管理员可以下载、上传、切换和启停判题机。
-            </n-text>
+
+            <n-alert
+              v-else-if="data.external"
+              type="info"
+              :bordered="false"
+              show-icon
+              title="当前为外部判题机模式（已配置 OJ_JUDGE_ADDR）"
+            >
+              当前后端连接外部独立运行的 <code class="oj-mono">go-judge</code> 服务，因此站内已自动关闭判题机的远程下载、本地上传、版本切换与启停管理。如需在后台直接下载、上传并托管判题机，请移除服务端 <code class="oj-mono">OJ_JUDGE_ADDR</code> 环境变量并以本机直管或 systemd 受控模式重启服务。
+            </n-alert>
+
+            <n-alert v-else type="info" :bordered="false" show-icon>
+              本机模式下，仅超级管理员可以下载、上传、切换和启停判题机。
+            </n-alert>
           </n-space>
           <div v-else class="loading-placeholder" />
         </n-spin>
       </n-card>
 
-      <!-- 获取与安装 -->
+      <!-- External Mode: Read-only Official Releases Reference -->
+      <n-card
+        v-if="data && data.external && isRoot && data.availableReleases?.length"
+        :bordered="false"
+        size="small"
+      >
+        <template #header>
+          <div class="card-header-title">
+            <span>官方发行版参考</span>
+            <n-tag size="small" :bordered="false">外部模式只读</n-tag>
+          </div>
+        </template>
+        <template #header-extra>
+          <span class="tip-text oj-mono">{{ data.platform }}</span>
+        </template>
+
+        <n-space vertical :size="10">
+          <div class="tip-text">
+            以下为当前平台官方 <code class="oj-mono">go-judge</code> 发行版清单，仅供在外部判题机宿主机上手动部署核验，不可直接在本页上传安装。
+          </div>
+          <n-data-table
+            size="small"
+            :columns="externalReleaseColumns"
+            :data="data.availableReleases"
+            :row-key="(row: JudgeRelease) => row.version"
+            :scroll-x="820"
+          />
+        </n-space>
+      </n-card>
+
+      <!-- Local / Managed Mode: Acquire & Install -->
       <n-card
         v-if="data && isRoot && !data.external"
         :bordered="false"
+        size="small"
         title="获取与安装判题机"
       >
         <n-space vertical :size="14">
@@ -151,9 +223,9 @@
                   text
                   size="tiny"
                   type="primary"
-                  @click="copyToClipboard(selectedRelease.filename, '已复制文件名')"
+                  @click="copyInline('filename', selectedRelease.filename)"
                 >
-                  复制
+                  {{ copiedKey === 'filename' ? '已复制' : '复制' }}
                 </n-button>
               </div>
               <div class="meta-line">
@@ -163,9 +235,9 @@
                   text
                   size="tiny"
                   type="primary"
-                  @click="copyToClipboard(selectedRelease.sha256, '已复制 SHA-256')"
+                  @click="copyInline('sha256', selectedRelease.sha256)"
                 >
-                  复制
+                  {{ copiedKey === 'sha256' ? '已复制' : '复制' }}
                 </n-button>
               </div>
             </div>
@@ -213,10 +285,11 @@
         </n-space>
       </n-card>
 
-      <!-- 已安装版本 -->
+      <!-- Local / Managed Mode: Installed Versions -->
       <n-card
         v-if="data && !data.external"
         :bordered="false"
+        size="small"
         title="已安装版本"
       >
         <n-data-table
@@ -236,14 +309,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NSpace, NTag, NPopconfirm, useMessage, type DataTableColumns, type UploadFileInfo } from 'naive-ui'
-import { CloudDownloadOutline, CloudUploadOutline, DownloadOutline } from '@vicons/ionicons5'
+import {
+  CloudDownloadOutline,
+  CloudUploadOutline,
+  DownloadOutline,
+  RefreshOutline,
+} from '@vicons/ionicons5'
 import { api, confirmAction, useAction, useData } from '@/utils/api'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useUserStore, UserRole } from '@/stores/userStore'
 import { formatFullTime } from '@/composables/useTime'
-import type { JudgeInfo, JudgeInstalledVersion } from '@/utils/dto'
+import type { JudgeInfo, JudgeInstalledVersion, JudgeRelease } from '@/utils/dto'
 
 const store = useUserStore()
 const message = useMessage()
@@ -263,6 +341,23 @@ const uploading = ref(false)
 const uploadProgress = ref(0)
 const uploadStatusText = ref('')
 const uploadError = ref('')
+
+const copiedKey = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+
+onBeforeUnmount(() => {
+  if (copyTimer) clearTimeout(copyTimer)
+})
+
+async function copyInline(key: string, text: string) {
+  const ok = await copyToClipboard(text, '')
+  if (!ok) return
+  copiedKey.value = key
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    if (copiedKey.value === key) copiedKey.value = ''
+  }, 1800)
+}
 
 watch(
   () => data.value?.availableReleases,
@@ -426,6 +521,66 @@ function formatBytes(bytes: number) {
   return bytes + ' B'
 }
 
+const externalReleaseColumns = computed<DataTableColumns<JudgeRelease>>(() => [
+  {
+    title: '版本',
+    key: 'version',
+    width: 142,
+    render: (row) =>
+      h(NSpace, { align: 'center', size: 6, wrap: false }, () => [
+        h('span', { class: 'oj-mono' }, `v${row.version}`),
+        row.version === data.value?.latestVersion
+          ? h(NTag, { size: 'small', type: 'info', bordered: false }, () => '最新')
+          : null,
+      ]),
+  },
+  {
+    title: '文件名',
+    key: 'filename',
+    width: 270,
+    ellipsis: { tooltip: true },
+    render: (row) => h('span', { class: 'oj-mono' }, row.filename),
+  },
+  {
+    title: 'SHA-256 校验摘要',
+    key: 'sha256',
+    minWidth: 260,
+    render: (row) =>
+      h('div', { class: 'table-hash-cell' }, [
+        h('span', { class: 'oj-mono hash-truncate', title: row.sha256 }, row.sha256),
+        h(
+          NButton,
+          {
+            text: true,
+            size: 'tiny',
+            type: 'primary',
+            onClick: () => copyInline('ext:' + row.version, row.sha256),
+          },
+          () => (copiedKey.value === 'ext:' + row.version ? '已复制' : '复制'),
+        ),
+      ]),
+  },
+  {
+    title: '官方下载',
+    key: 'downloadUrl',
+    width: 112,
+    align: 'center',
+    render: (row) =>
+      h(
+        NButton,
+        {
+          size: 'tiny',
+          secondary: true,
+          tag: 'a',
+          href: row.downloadUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        },
+        () => '本地下载',
+      ),
+  },
+])
+
 const versionColumns: DataTableColumns<JudgeInstalledVersion> = [
   {
     title: '版本',
@@ -519,12 +674,58 @@ const versionColumns: DataTableColumns<JudgeInstalledVersion> = [
 </script>
 
 <style scoped lang="less">
+.judge-service-page {
+  padding-bottom: 20px;
+}
+
 .mb-3 {
   margin-bottom: 12px;
 }
 
+.card-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--oj-text-primary);
+}
+
+.status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--oj-radius-md);
+  border: 1px solid var(--oj-border-subtle);
+  background: var(--oj-bg-muted);
+
+  &.is-ok {
+    border-left: 3px solid var(--oj-color-success);
+  }
+
+  &.is-down {
+    border-left: 3px solid var(--oj-color-danger);
+    background: var(--oj-color-danger-soft);
+  }
+}
+
+.banner-tags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.banner-meta {
+  font-size: 12.5px;
+  color: var(--oj-text-secondary);
+}
+
 .service-desc {
-  max-width: 720px;
+  max-width: 760px;
 }
 
 .loading-placeholder {
@@ -560,7 +761,7 @@ const versionColumns: DataTableColumns<JudgeInstalledVersion> = [
   padding: 14px 16px;
   background: var(--oj-bg-muted);
   border: 1px solid var(--oj-border-color);
-  border-radius: var(--oj-radius-sm);
+  border-radius: var(--oj-radius-md);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -606,5 +807,26 @@ const versionColumns: DataTableColumns<JudgeInstalledVersion> = [
   .checksum-text {
     word-break: break-all;
   }
+}
+
+:deep(.table-hash-cell) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+:deep(.hash-truncate) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--oj-text-secondary);
+}
+
+:deep(.table-hash-cell .n-button) {
+  flex-shrink: 0;
 }
 </style>

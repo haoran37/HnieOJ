@@ -187,7 +187,12 @@
                       size="small"
                       style="font-weight: 600"
                     >
-                      {{ problem.difficulty || '未知' }}
+                      <span>{{ problem.difficulty || '未知' }}</span>
+                      <span
+                        v-if="difficultyRating != null"
+                        class="oj-mono oj-tabular"
+                        style="margin-left: 4px; opacity: 0.85; font-size: 11.5px; font-weight: 500"
+                      >{{ difficultyRating }}</span>
                     </n-tag>
                   </div>
                   <div v-if="sortedTags.length" class="info-row tags-row">
@@ -305,7 +310,7 @@ import { api, query } from '@/utils/api'
 import { type ActivityDetail, type Problem as ProblemDTO, type Post, levels } from '@/utils/dto'
 import { useTimer } from '@/composables/useTime'
 import { copyToClipboard } from '@/utils/clipboard'
-import { getDifficultyBadgeStyle } from '@/utils/difficulty'
+import { getDifficultyBadgeStyle, resolveDifficultyRating } from '@/utils/difficulty'
 import { NEUTRAL_TAG_COLOR, sortProblemTags } from '@/utils/problemColumns'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -336,6 +341,7 @@ interface Problem {
   accepted: number
   submitted: number
   difficulty: string
+  difficultyRating?: number
   uploader: string
   tags: string[]
   source: string[]
@@ -368,6 +374,7 @@ const problem = ref<Problem>({
   accepted: 0,
   submitted: 0,
   difficulty: '',
+  difficultyRating: undefined,
   uploader: '',
   tags: [],
   source: [],
@@ -394,6 +401,9 @@ const allowed = ref<string[]>([])
 
 const sortedTags = computed(() => sortProblemTags(problem.value.tags))
 const sortedSources = computed(() => sortProblemTags(problem.value.source))
+const difficultyRating = computed(() =>
+  resolveDifficultyRating(problem.value.difficulty, problem.value.difficultyRating),
+)
 
 const memoryLimitText = computed(() => {
   const kb = problem.value.memoryLimit

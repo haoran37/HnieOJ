@@ -47,18 +47,26 @@
 
       <div class="oj-paginated-shell">
         <div
-          class="oj-paginated-body"
+          ref="tableWrapRef"
+          class="oj-paginated-body contest-table-wrap"
+          :class="{
+            'can-scroll-x': canScrollX,
+            'is-scrolled-left': canScrollLeft,
+            'is-scrolled-right': canScrollRight,
+          }"
           :style="tableMinHeight ? { minHeight: `${tableMinHeight}px` } : undefined"
         >
           <n-data-table
             size="small"
             remote
-            :columns="[{ type: 'selection' }, ...columns]"
+            :columns="tableColumns"
             v-model:checked-row-keys="selected"
             :data="tableData"
             :loading="loading"
             :row-key="(row) => row.id"
-            :scroll-x="1200"
+            :scroll-x="1660"
+            :scrollbar-props="{ trigger: 'none' }"
+            class="contest-table"
           />
         </div>
 
@@ -77,9 +85,18 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NCard, NButton, NSpace, NInput, NInputGroup, NDataTable } from 'naive-ui'
+import {
+  NAlert,
+  NCard,
+  NButton,
+  NSpace,
+  NInput,
+  NInputGroup,
+  NDataTable,
+  type DataTableColumns,
+} from 'naive-ui'
 import AdminPagination from '@/components/admin/AdminPagination.vue'
 import { calcTableMinHeight } from '@/utils/adminUi'
 import { useContestList } from '@/composables/admin/useContestManage'
@@ -90,12 +107,69 @@ const { loading, error, tableData, pagination, columns, searchKeyword, handleSea
   useContestList()
 const { selected, publishSelected } = useBulkActivityPublication('比赛', tableData, loading, fetchContests)
 
+const tableColumns = computed<DataTableColumns<any>>(() => [
+  { type: 'selection', width: 44, fixed: 'left' },
+  ...columns,
+])
+
 const tableMinHeight = computed(() =>
   calcTableMinHeight(pagination.itemCount, pagination.pageSize),
 )
 
-onMounted(() => {
-  void fetchContests()
+const tableWrapRef = ref<HTMLElement | null>(null)
+const canScrollX = ref(false)
+const canScrollLeft = ref(false)
+const canScrollRight = ref(false)
+
+let scrollEl: HTMLElement | null = null
+let resizeObserver: ResizeObserver | null = null
+
+function updateScrollState() {
+  if (!scrollEl) {
+    canScrollX.value = false
+    canScrollLeft.value = false
+    canScrollRight.value = false
+    return
+  }
+  const { scrollLeft, scrollWidth, clientWidth } = scrollEl
+  const maxScroll = Math.max(0, scrollWidth - clientWidth)
+  canScrollX.value = maxScroll > 2
+  canScrollLeft.value = scrollLeft > 2
+  canScrollRight.value = maxScroll - scrollLeft > 2
+}
+
+function bindScrollContainer() {
+  const el = tableWrapRef.value?.querySelector('.n-scrollbar-container') as HTMLElement | null
+  if (el !== scrollEl) {
+    scrollEl?.removeEventListener('scroll', updateScrollState)
+    scrollEl = el
+    scrollEl?.addEventListener('scroll', updateScrollState, { passive: true })
+  }
+  updateScrollState()
+}
+
+watch([tableData, loading], async () => {
+  await nextTick()
+  bindScrollContainer()
+})
+
+onMounted(async () => {
+  await fetchContests()
+  await nextTick()
+  bindScrollContainer()
+  if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      bindScrollContainer()
+    })
+    resizeObserver.observe(tableWrapRef.value)
+  }
+  window.addEventListener('resize', updateScrollState, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  scrollEl?.removeEventListener('scroll', updateScrollState)
+  resizeObserver?.disconnect()
+  window.removeEventListener('resize', updateScrollState)
 })
 </script>
 
@@ -121,5 +195,83 @@ onMounted(() => {
 .selected-count {
   font-size: 12.5px;
   color: var(--oj-text-tertiary);
+}
+
+.contest-table-wrap {
+  position: relative;
+
+  &.can-scroll-x :deep(.n-scrollbar-container .n-scrollbar-content) {
+    padding-bottom: 8px;
+  }
+
+  :deep(.n-scrollbar-rail--horizontal) {
+    height: 5px;
+    bottom: 1px;
+    background: transparent;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+
+  :deep(.n-scrollbar-rail--horizontal .n-scrollbar-rail__scrollbar) {
+    height: 4px;
+    top: 0.5px;
+    border-radius: 999px;
+    background: var(--oj-border-strong);
+    transition: background-color 0.16s ease;
+  }
+
+  &:hover,
+  &:focus-within {
+    :deep(.n-scrollbar-rail--horizontal) {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  :deep(.n-scrollbar-rail--horizontal:hover .n-scrollbar-rail__scrollbar) {
+    background: var(--oj-text-tertiary);
+  }
+
+  &.is-scrolled-left {
+    :deep(.n-data-table-th--fixed-left),
+    :deep(.n-data-table-td--fixed-left) {
+      z-index: 3;
+    }
+
+    :deep(.n-data-table-td--fixed-left:nth-child(2)),
+    :deep(.n-data-table-th--fixed-left:nth-child(2)),
+    :deep(.n-data-table-td--last-left-fixed),
+    :deep(.n-data-table-th--last-left-fixed) {
+      box-shadow: 6px 0 10px -6px rgba(15, 23, 42, 0.2);
+    }
+  }
+
+  &.is-scrolled-right {
+    :deep(.n-data-table-td--fixed-right),
+    :deep(.n-data-table-th--fixed-right) {
+      box-shadow: -6px 0 10px -6px rgba(15, 23, 42, 0.2);
+    }
+  }
+}
+
+html[data-theme='dark'] {
+  .contest-table-wrap {
+    &.is-scrolled-left {
+      :deep(.n-data-table-td--fixed-left:nth-child(2)),
+      :deep(.n-data-table-th--fixed-left:nth-child(2)),
+      :deep(.n-data-table-td--last-left-fixed),
+      :deep(.n-data-table-th--last-left-fixed) {
+        box-shadow: 6px 0 12px -4px rgba(0, 0, 0, 0.55);
+      }
+    }
+
+    &.is-scrolled-right {
+      :deep(.n-data-table-td--fixed-right),
+      :deep(.n-data-table-th--fixed-right) {
+        box-shadow: -6px 0 12px -4px rgba(0, 0, 0, 0.55);
+      }
+    }
+  }
 }
 </style>

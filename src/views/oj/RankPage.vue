@@ -6,6 +6,8 @@
         <n-radio-button value="score">评分榜</n-radio-button>
         <n-radio-button value="contribution">贡献榜</n-radio-button>
       </n-radio-group>
+      <n-date-picker v-if="board === 'contribution'" v-model:formatted-value="month" type="month" value-format="yyyy-MM" clearable size="small" placeholder="总榜 · 选择月份" style="width: 164px" />
+      <span v-if="listData[0]?.release" class="board-summary">第 {{ listData[0].release }} 版 · {{ new Date((listData[0].updated || 0)*1000).toLocaleString() }}</span>
       <span class="board-summary">共 {{ total }} 人</span>
     </div>
 
@@ -120,6 +122,8 @@
 </template>
 
 <script setup lang="ts">
+import RatingValue from '@/components/RatingValue.vue'
+import { message } from '@/utils/api'
 import { computed, ref, watch, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { SearchOutline as SearchIcon } from '@vicons/ionicons5'
@@ -128,6 +132,8 @@ import { useRankList, type RankUser } from '@/composables/oj/useRankList'
 
 const router = useRouter()
 const route = useRoute()
+const month = ref<string | null>(null)
+watch(month, () => { page.value = 1 })
 const searchKeyword = ref('')
 const legacyClass = ref('')
 
@@ -160,6 +166,7 @@ function changeBoard(value: string) {
 }
 
 const { loading, error, reload, listData, total, page, pageSize } = useRankList(() => ({
+  month: board.value === 'contribution' && month.value ? month.value : undefined,
   by: board.value === 'practice' ? undefined : board.value,
   collegeId: param('collegeId'),
   grade: param('grade'),
@@ -169,6 +176,12 @@ const { loading, error, reload, listData, total, page, pageSize } = useRankList(
   q: param('q'),
 }))
 
+watch(() => listData.value[0]?.release, (release, old) => {
+  if (release && old && release !== old && page.value > 1) {
+    message.info('榜单版本已更新，已返回第一页')
+    page.value = 1
+  }
+})
 const hasActiveFilters = computed(() =>
   Boolean(
     collegeId.value ||
@@ -285,7 +298,7 @@ const columns = computed(() =>
           width: 130,
           align: 'center' as const,
           className: 'col-points',
-          render: (row: RankUser) => h('span', { class: 'oj-tabular' }, row.points ?? '—'),
+          render: (row: RankUser) => board.value === 'score' && row.release ? h(RatingValue, {value: row.points}) : h('span', { class: 'oj-tabular' }, row.points ?? '—'),
         },
       ],
 )
